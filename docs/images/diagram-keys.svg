@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 400" role="img" aria-labelledby="t d">
+  <title id="t">Key lifecycle</title>
+  <desc id="d">On disk the recovery phrase exists only as a vault encrypted with the password (PBKDF2-SHA256 600,000 iterations, AES-GCM 256). Unlocking puts the plain phrase in session memory; account keys are derived from it per signature. Lock, auto-lock or closing the browser erase it. A trading session keeps only the private keys of covered accounts, never the phrase, for at most 24 hours.</desc>
+  <defs>
+    <style>
+      .bg{fill:#05070a}
+      .card{fill:#0d1117;stroke:#2a3340;stroke-width:1.2}
+      .h{font:700 14px 'JetBrains Mono',ui-monospace,Menlo,Consolas,monospace;fill:#7fe3ff}
+      .w{font:700 14px 'Hanken Grotesk','Helvetica Neue',Arial,sans-serif;fill:#ffffff}
+      .s{font:500 12px 'Hanken Grotesk','Helvetica Neue',Arial,sans-serif;fill:#a9b3bf}
+      .m{font:500 11px 'JetBrains Mono',ui-monospace,Menlo,Consolas,monospace;fill:#8b95a3}
+      .k{font:600 11px 'JetBrains Mono',ui-monospace,Menlo,Consolas,monospace;fill:#8b95a3;letter-spacing:.08em}
+      .t{font:700 20px 'Hanken Grotesk','Helvetica Neue',Arial,sans-serif;fill:#ffffff}
+      .ln{stroke:#7fe3ff;stroke-width:1.8;fill:none}
+      .er{stroke:#ff8a80;stroke-width:1.5;fill:none;stroke-dasharray:4 4}
+      .red{font:600 11px 'JetBrains Mono',ui-monospace,Menlo,Consolas,monospace;fill:#ff8a80}
+    </style>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#7fe3ff"/></marker>
+    <marker id="r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#ff8a80"/></marker>
+  </defs>
+  <rect class="bg" width="960" height="400" rx="16"/>
+  <text class="k" x="32" y="40">TIDE WALLET · WHERE THE PHRASE IS, AND FOR HOW LONG</text>
+  <text class="t" x="32" y="68">Encrypted at rest. Plain only while you are here.</text>
+
+  <rect class="card" x="32" y="100" width="250" height="132" rx="10"/>
+  <text class="k" x="48" y="122">ON DISK · chrome.storage.local</text>
+  <text class="w" x="48" y="146">Vault</text>
+  <text class="h" x="48" y="170">PBKDF2-SHA256 × 600k</text>
+  <text class="h" x="48" y="190">→ AES-GCM 256</text>
+  <text class="s" x="48" y="214">16-byte salt · 12-byte iv</text>
+
+  <rect class="card" x="352" y="100" width="256" height="132" rx="10" style="stroke:#7fe3ff"/>
+  <text class="k" x="368" y="122">MEMORY · chrome.storage.session</text>
+  <text class="w" x="368" y="146">Plain phrase, while unlocked</text>
+  <text class="s" x="368" y="170">trusted extension contexts only</text>
+  <text class="s" x="368" y="188">never content scripts or sites</text>
+  <text class="m" x="368" y="214">auto-lock 5–60 min</text>
+
+  <rect class="card" x="678" y="100" width="250" height="132" rx="10"/>
+  <text class="k" x="694" y="122">PER SIGNATURE</text>
+  <text class="w" x="694" y="146">Account key</text>
+  <text class="m" x="694" y="170">m/44'/60'/0'/0/i  (EVM)</text>
+  <text class="m" x="694" y="188">BIP84 · SLIP-0010 · SEP-0005</text>
+  <text class="s" x="694" y="214">derived, used, dropped</text>
+
+  <path class="ln" d="M282 158H348" marker-end="url(#a)"/>
+  <text class="m" x="290" y="150">password</text>
+  <path class="ln" d="M608 158H674" marker-end="url(#a)"/>
+  <text class="m" x="618" y="150">derive</text>
+
+  <path class="er" d="M480 232V276" marker-end="url(#r)"/>
+  <text class="red" x="492" y="262">Lock · auto-lock · browser closed → erased</text>
+
+  <rect x="352" y="282" width="576" height="88" rx="10" fill="#0f1a22" stroke="#7fe3ff" stroke-opacity=".5"/>
+  <text class="k" x="368" y="304">OPTIONAL · "RUN WITHOUT ME" (password again)</text>
+  <text class="w" x="368" y="328">Lease: only the keys of accounts with approved plans or orders</text>
+  <text class="s" x="368" y="350">no phrase · 1 / 4 / 8 h or until the plan ends, max 24 h · End needs no password</text>
+
+  <rect class="card" x="32" y="282" width="290" height="88" rx="10"/>
+  <text class="k" x="48" y="304">WRONG PASSWORD</text>
+  <text class="s" x="48" y="328">5 free tries, then 30 s × 2ⁿ, max 15 min</text>
+  <text class="s" x="48" y="348">counter survives a restart</text>
+</svg>

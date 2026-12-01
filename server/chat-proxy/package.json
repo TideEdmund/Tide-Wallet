@@ -1,0 +1,17 @@
+{
+  "name": "tide-chat-proxy",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Tide Wallet chat proxy: keeps the model API key on the server, answers only about Tide Wallet, proposes swaps (never signs). OpenAI-compatible provider.",
+  "type": "module",
+  "engines": {
+    "node": ">=20.6"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.mjs",
+    "test": "node test-proxy.mjs",
+    "eval": "node eval/eval.mjs",
+    "eval:live": "node --env-file-if-exists=.env eval/eval.mjs --live --limit 10"
+  }
+}

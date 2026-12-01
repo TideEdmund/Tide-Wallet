@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 420" role="img" aria-labelledby="t d">
+  <title id="t">The five rails</title>
+  <desc id="d">Every agent proposal passes five checks in order: switch, chart, sounding, buoy, lighthouse. The first rail that says no ends the check and nothing is signed. Only after all five does the wallet sign.</desc>
+  <defs>
+    <style>
+      .bg{fill:#05070a}
+      .card{fill:#0d1117;stroke:#232b36;stroke-width:1.2}
+      .h{font:700 15px 'JetBrains Mono',ui-monospace,Menlo,Consolas,monospace;fill:#7fe3ff}
+      .q{font:500 12.5px 'Hanken Grotesk','Helvetica Neue',Arial,sans-serif;fill:#e8edf2}
+      .c{font:500 10.5px 'JetBrains Mono',ui-monospace,Menlo,Consolas,monospace;fill:#ff8a80}
+      .s{font:500 12px 'Hanken Grotesk','Helvetica Neue',Arial,sans-serif;fill:#a9b3bf}
+      .t{font:700 20px 'Hanken Grotesk','Helvetica Neue',Arial,sans-serif;fill:#ffffff}
+      .k{font:600 11px 'JetBrains Mono',ui-monospace,Menlo,Consolas,monospace;fill:#8b95a3;letter-spacing:.08em}
+      .ok{font:700 13px 'JetBrains Mono',ui-monospace,Menlo,Consolas,monospace;fill:#6fdc8c}
+      .ln{stroke:#7fe3ff;stroke-width:2;fill:none}
+      .no{stroke:#ff8a80;stroke-width:1.5;fill:none;stroke-dasharray:4 4}
+    </style>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#7fe3ff"/></marker>
+    <marker id="r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#ff8a80"/></marker>
+  </defs>
+  <rect class="bg" width="960" height="420" rx="16"/>
+  <text class="k" x="32" y="40">TIDE WALLET · ORDER OF CHECKS</text>
+  <text class="t" x="32" y="68">An agent proposes. Five rails decide, before anything is signed.</text>
+
+  <!-- proposal -->
+  <rect class="card" x="32" y="110" width="104" height="120" rx="10"/>
+  <text class="h" x="48" y="140">propose</text>
+  <text class="s" x="48" y="164">tide_propose</text>
+  <text class="s" x="48" y="182">tide_swap</text>
+  <text class="s" x="48" y="200">plan step</text>
+  <text class="s" x="48" y="218">order</text>
+
+  <!-- rails -->
+  <g>
+    <rect class="card" x="164" y="110" width="132" height="120" rx="10"/>
+    <text class="k" x="178" y="132">1</text>
+    <text class="h" x="178" y="154">&lt;switch&gt;</text>
+    <text class="q" x="178" y="176">May it act now?</text>
+    <text class="c" x="178" y="198">PAUSED · KILLED</text>
+    <text class="c" x="178" y="214">OUTSIDE_HOURS …</text>
+  </g>
+  <g>
+    <rect class="card" x="316" y="110" width="132" height="120" rx="10"/>
+    <text class="k" x="330" y="132">2</text>
+    <text class="h" x="330" y="154">&lt;chart&gt;</text>
+    <text class="q" x="330" y="176">Allowed where?</text>
+    <text class="c" x="330" y="198">NOT_ALLOWED</text>
+    <text class="c" x="330" y="214">UNKNOWN_ADDRESS</text>
+  </g>
+  <g>
+    <rect class="card" x="468" y="110" width="132" height="120" rx="10"/>
+    <text class="k" x="482" y="132">3</text>
+    <text class="h" x="482" y="154">&lt;sounding&gt;</text>
+    <text class="q" x="482" y="176">Source, sane price?</text>
+    <text class="c" x="482" y="198">NO_SOURCE</text>
+    <text class="c" x="482" y="214">PRICE_DEVIATION …</text>
+  </g>
+  <g>
+    <rect class="card" x="620" y="110" width="132" height="120" rx="10"/>
+    <text class="k" x="634" y="132">4</text>
+    <text class="h" x="634" y="154">&lt;buoy&gt;</text>
+    <text class="q" x="634" y="176">Under the lines?</text>
+    <text class="c" x="634" y="198">PER_TX_LIMIT</text>
+    <text class="c" x="634" y="214">LINE_REACHED …</text>
+  </g>
+  <g>
+    <rect class="card" x="772" y="110" width="156" height="120" rx="10"/>
+    <text class="k" x="786" y="132">5</text>
+    <text class="h" x="786" y="154">&lt;lighthouse&gt;</text>
+    <text class="q" x="786" y="176">Above your threshold?</text>
+    <text class="s" x="786" y="198">waits 10–300 s</text>
+    <text class="s" x="786" y="214">for your click</text>
+  </g>
+
+  <path class="ln" d="M136 170H160" marker-end="url(#a)"/>
+  <path class="ln" d="M296 170H312" marker-end="url(#a)"/>
+  <path class="ln" d="M448 170H464" marker-end="url(#a)"/>
+  <path class="ln" d="M600 170H616" marker-end="url(#a)"/>
+  <path class="ln" d="M752 170H768" marker-end="url(#a)"/>
+
+  <!-- refusal exits -->
+  <path class="no" d="M230 230V290" marker-end="url(#r)"/>
+  <path class="no" d="M382 230V290" marker-end="url(#r)"/>
+  <path class="no" d="M534 230V290" marker-end="url(#r)"/>
+  <path class="no" d="M686 230V290" marker-end="url(#r)"/>
+  <rect x="164" y="296" width="588" height="56" rx="10" fill="#1b0f10" stroke="#ff8a80" stroke-opacity=".5"/>
+  <text class="q" x="182" y="320">refused: rail + code + plain words to the agent</text>
+  <text class="s" x="182" y="340">nothing signed, nothing sent; a payment over a line is refused whole, never cut to fit</text>
+
+  <!-- approve / sign -->
+  <path class="ln" d="M850 230V290" marker-end="url(#a)"/>
+  <rect x="772" y="296" width="156" height="56" rx="10" fill="#0c1a12" stroke="#6fdc8c" stroke-opacity=".6"/>
+  <text class="ok" x="788" y="320">sign + send</text>
+  <text class="s" x="788" y="340">no answer = not sent</text>
+
+  <text class="s" x="32" y="392">The first rail that says no ends the check. Rails are set only by the owner; the agent reads them with tide_info.</text>
+</svg>

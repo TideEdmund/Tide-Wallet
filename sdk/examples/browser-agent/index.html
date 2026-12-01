@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Data feed buyer</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <p class="k">example agent · @tidewallet/agent · base-sepolia (test network)</p>
+  <h1>DATA FEED <span>BUYER</span></h1>
+  <p class="lead">An agent page that buys one data feed for <b>2 USDC</b> through Tide Wallet. The wallet decides by the owner's rails; a refusal is a normal answer.</p>
+
+  <section class="card" id="setup">
+    <div class="state" id="prov"><span class="dot"></span><p>Looking for Tide Wallet…</p></div>
+    <p class="hint" id="howto" hidden>This site is not connected yet. In Tide Wallet: <b>Menu → Connected sites → Connect this site</b> for <code id="origin"></code>, then press Connect below (reload if nothing happens).</p>
+    <div class="row"><button id="connect" class="solid" type="button" disabled>Connect agent</button><span class="hint" id="cstate"></span></div>
+  </section>
+
+  <section class="card" id="lims" hidden>
+    <p class="k">What this agent may spend now</p>
+    <div class="grid" id="limgrid"></div>
+  </section>
+
+  <section class="card" id="buy" hidden>
+    <p class="k">Offer · weather + gas price feed, 24 h</p>
+    <div class="offer"><b>2</b><span>USDC</span></div>
+    <label class="k" for="seller">Seller address (must be on this agent's allow-list)</label>
+    <input id="seller" spellcheck="false" autocomplete="off" placeholder="0x…">
+    <div class="row"><button id="buybtn" class="solid" type="button">Buy feed · 2 USDC</button><button id="checkbtn" type="button">Check first</button></div>
+  </section>
+
+  <section class="card answer" id="answer" hidden aria-live="polite">
+    <p class="k" id="atitle"></p>
+    <p class="big" id="abig"></p>
+    <p id="atext"></p>
+    <p class="hint" id="anote"></p>
+  </section>
+</main>
+<script src="../../agent-js/dist/tide-agent.iife.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+{
+  "name": "tidewallet-sdk",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Tide Wallet agent SDK monorepo: @tidewallet/agent (browser + Node), tide-bridge (local HTTP bridge), tide-mcp (MCP server), Python client. No runtime dependencies.",
+  "type": "module",
+  "workspaces": ["agent-js", "bridge", "mcp"],
+  "scripts": {
+    "build": "node agent-js/build.mjs && node -e \"require('fs').copyFileSync('agent-js/dist/tide-agent.iife.js','bridge/public/tide-agent.iife.js')\"",
+    "test": "node --test agent-js/test/*.test.js bridge/test/*.test.js mcp/test/*.test.js",
+    "test:py": "cd python && python -m unittest test_tide_client.py",
+    "e2e": "node test/e2e-bridge.cjs",
+    "bridge": "node bridge/bridge.mjs",
+    "mcp": "node mcp/server.mjs",
+    "examples": "node examples/serve.mjs"
+  },
+  "engines": { "node": ">=20" }
+}

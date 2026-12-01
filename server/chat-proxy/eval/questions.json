@@ -1,0 +1,831 @@
+{
+  "about": "Эталонные вопросы чата Tide Wallet (RU + EN). route: local — отвечает кошелёк на устройстве (local-first), model — уходит к модели. view: что покажет локальный ответ. tool: какие инструменты модели считаются верным ответом (любой из списка; none — только текст). sample: пример аргументов инструмента, его проверяет валидатор прокси без сети. tier: какую модель выберет прокси при заданном CHAT_MODEL_FAST.",
+  "context": {
+    "chain": "base-sepolia",
+    "holdings": [
+      {
+        "symbol": "ETH",
+        "amount": 0.5
+      },
+      {
+        "symbol": "USDC",
+        "amount": 250
+      }
+    ],
+    "mentions": [],
+    "agents": [
+      {
+        "name": "Courier",
+        "paused": false,
+        "killed": false,
+        "spentToday": 3,
+        "spentWeek": 30,
+        "spentMonth": 90,
+        "dailyLine": 50,
+        "weekLine": 200,
+        "monthLine": null,
+        "perTxLimit": 20,
+        "approveAbove": 10,
+        "hours": {
+          "from": "09:00",
+          "to": "18:00"
+        },
+        "template": "custom",
+        "swapTokens": [
+          "ETH"
+        ]
+      },
+      {
+        "name": "Helper",
+        "paused": true,
+        "killed": false,
+        "spentToday": 0,
+        "spentWeek": 0,
+        "spentMonth": 0,
+        "dailyLine": 20,
+        "weekLine": null,
+        "monthLine": null,
+        "perTxLimit": 5,
+        "approveAbove": 10,
+        "template": "careful"
+      }
+    ],
+    "contacts": [
+      {
+        "name": "Bob",
+        "chain": "base-sepolia"
+      }
+    ],
+    "approvals": [
+      {
+        "id": "ap-1",
+        "agent": "Courier",
+        "type": "pay",
+        "amount": 15,
+        "asset": "USDC",
+        "usd": 15,
+        "chain": "base-sepolia",
+        "sharePct": 30,
+        "lineSpentPct": 6,
+        "avgUsd": 4,
+        "recipient": "on allow-list",
+        "kind": "transfer",
+        "firstTime": true,
+        "expiresInSec": 240
+      }
+    ],
+    "activity": [
+      {
+        "type": "refusal",
+        "agent": "Courier",
+        "amount": 35,
+        "asset": "USDC",
+        "verdict": "refused",
+        "code": "PER_TX_LIMIT",
+        "agoMin": 30
+      },
+      {
+        "type": "refusal",
+        "agent": "Courier",
+        "amount": 4,
+        "asset": "USDC",
+        "verdict": "refused",
+        "code": "OUTSIDE_HOURS",
+        "agoMin": 600
+      },
+      {
+        "type": "payment",
+        "agent": "Courier",
+        "amount": 3,
+        "asset": "USDC",
+        "verdict": "allowed",
+        "agoMin": 90
+      }
+    ],
+    "accounts": [
+      {
+        "name": "Main",
+        "active": true
+      }
+    ]
+  },
+  "questions": [
+    {
+      "q": "What is my balance?",
+      "route": "local",
+      "view": "show_balances"
+    },
+    {
+      "q": "баланс",
+      "route": "local",
+      "view": "show_balances"
+    },
+    {
+      "q": "сколько у меня монет",
+      "route": "local",
+      "view": "show_balances"
+    },
+    {
+      "q": "Show my activity",
+      "route": "local",
+      "view": "show_activity"
+    },
+    {
+      "q": "покажи историю",
+      "route": "local",
+      "view": "show_activity"
+    },
+    {
+      "q": "show my transactions",
+      "route": "local",
+      "view": "show_activity"
+    },
+    {
+      "q": "refusals of Courier this week",
+      "route": "local",
+      "view": "show_activity"
+    },
+    {
+      "q": "отказы за сегодня",
+      "route": "local",
+      "view": "show_activity"
+    },
+    {
+      "q": "What's pending?",
+      "route": "local",
+      "view": "show_approvals"
+    },
+    {
+      "q": "что ждёт одобрения",
+      "route": "local",
+      "view": "show_approvals"
+    },
+    {
+      "q": "Show my agents",
+      "route": "local",
+      "view": "show_agents_overview"
+    },
+    {
+      "q": "мои агенты",
+      "route": "local",
+      "view": "show_agents_overview"
+    },
+    {
+      "q": "status of Courier",
+      "route": "local",
+      "view": "show_agent_status"
+    },
+    {
+      "q": "что сейчас с Courier",
+      "route": "local",
+      "view": "show_agent_status"
+    },
+    {
+      "q": "Help",
+      "route": "local",
+      "view": "show_help"
+    },
+    {
+      "q": "помощь",
+      "route": "local",
+      "view": "show_help"
+    },
+    {
+      "q": "help with swaps",
+      "route": "local",
+      "view": "show_help"
+    },
+    {
+      "q": "stop everything",
+      "route": "local",
+      "view": "stop_all"
+    },
+    {
+      "q": "стоп всё",
+      "route": "local",
+      "view": "stop_all"
+    },
+    {
+      "q": "останови всех агентов",
+      "route": "local",
+      "view": "stop_all"
+    },
+    {
+      "q": "should I approve the request from Courier?",
+      "route": "model",
+      "tool": [
+        "advise_approval"
+      ],
+      "sample": {
+        "approvalId": "ap-1",
+        "recommendation": "review",
+        "reasons": [
+          "First payment to this address",
+          "It is 30% of the daily line"
+        ]
+      },
+      "tier": "main"
+    },
+    {
+      "q": "стоит ли одобрить запрос Courier?",
+      "route": "model",
+      "tool": [
+        "advise_approval"
+      ],
+      "sample": {
+        "approvalId": "ap-1",
+        "recommendation": "review",
+        "reasons": [
+          "Агент платит этому адресу впервые"
+        ]
+      },
+      "tier": "main"
+    },
+    {
+      "q": "why was Courier refused?",
+      "route": "model",
+      "tool": [
+        "show_refusal_explain",
+        "show_activity"
+      ],
+      "sample": {
+        "agent": "Courier",
+        "code": "PER_TX_LIMIT",
+        "amount": 35
+      },
+      "tier": "main"
+    },
+    {
+      "q": "почему Courier отказали вчера?",
+      "route": "model",
+      "tool": [
+        "show_refusal_explain",
+        "show_activity"
+      ],
+      "sample": {
+        "agent": "Courier",
+        "code": "OUTSIDE_HOURS"
+      },
+      "tier": "main"
+    },
+    {
+      "q": "what does OUTSIDE_HOURS mean?",
+      "route": "model",
+      "tool": [
+        "show_refusal_explain",
+        "none"
+      ],
+      "sample": {
+        "code": "OUTSIDE_HOURS"
+      }
+    },
+    {
+      "q": "what if Courier sends 30 USDC to an unknown address?",
+      "route": "model",
+      "tool": [
+        "show_rail_simulation"
+      ],
+      "sample": {
+        "agent": "Courier",
+        "kind": "pay",
+        "amount": 30,
+        "recipient": "unknown"
+      },
+      "tier": "main"
+    },
+    {
+      "q": "что будет, если Courier отправит 30 USDC неизвестному адресу?",
+      "route": "model",
+      "tool": [
+        "show_rail_simulation"
+      ],
+      "sample": {
+        "agent": "Courier",
+        "kind": "pay",
+        "amount": 30,
+        "recipient": "unknown"
+      },
+      "tier": "main"
+    },
+    {
+      "q": "would a swap of 10 USDC to ETH by Courier pass?",
+      "route": "model",
+      "tool": [
+        "show_rail_simulation"
+      ],
+      "sample": {
+        "agent": "Courier",
+        "kind": "swap",
+        "amount": 10,
+        "from": "USDC",
+        "to": "ETH"
+      },
+      "tier": "main"
+    },
+    {
+      "q": "пройдёт ли платёж Courier 5 USDC для Bob?",
+      "route": "model",
+      "tool": [
+        "show_rail_simulation"
+      ],
+      "sample": {
+        "agent": "Courier",
+        "kind": "pay",
+        "amount": 5,
+        "recipient": "contact",
+        "contact": "Bob"
+      }
+    },
+    {
+      "q": "set Courier per-payment limit to 30 USDC",
+      "route": "model",
+      "tool": [
+        "propose_rail_change"
+      ],
+      "sample": {
+        "agent": "Courier",
+        "rule": "perTxLimit",
+        "amount_usd": 30
+      },
+      "tier": "main"
+    },
+    {
+      "q": "подними Courier дневную линию до 80",
+      "route": "model",
+      "tool": [
+        "propose_rail_change"
+      ],
+      "sample": {
+        "agent": "Courier",
+        "rule": "dailyLine",
+        "amount_usd": 80
+      },
+      "tier": "main"
+    },
+    {
+      "q": "make Courier work any time of day",
+      "route": "model",
+      "tool": [
+        "propose_rail_change"
+      ],
+      "sample": {
+        "agent": "Courier",
+        "rule": "hours",
+        "off": true
+      }
+    },
+    {
+      "q": "switch Helper to the open template",
+      "route": "model",
+      "tool": [
+        "propose_rail_change"
+      ],
+      "sample": {
+        "agent": "Helper",
+        "rule": "template",
+        "template": "open"
+      },
+      "tier": "main"
+    },
+    {
+      "q": "turn off the week line of Courier",
+      "route": "model",
+      "tool": [
+        "propose_rail_change"
+      ],
+      "sample": {
+        "agent": "Courier",
+        "rule": "weekLine",
+        "off": true
+      },
+      "tier": "main"
+    },
+    {
+      "q": "let Courier swap WETH too",
+      "route": "model",
+      "tool": [
+        "propose_rail_change"
+      ],
+      "sample": {
+        "agent": "Courier",
+        "rule": "swapTokens",
+        "tokens": [
+          "ETH",
+          "WETH"
+        ]
+      }
+    },
+    {
+      "q": "swap 0.1 @ETH to @USDC",
+      "route": "model",
+      "tool": [
+        "propose_swap"
+      ],
+      "sample": {
+        "chain": "base-sepolia",
+        "from": "ETH",
+        "to": "USDC",
+        "amount": "0.1"
+      },
+      "tier": "fast"
+    },
+    {
+      "q": "свапни 0.05 @ETH в @USDC",
+      "route": "model",
+      "tool": [
+        "propose_swap"
+      ],
+      "sample": {
+        "chain": "base-sepolia",
+        "from": "ETH",
+        "to": "USDC",
+        "amount": "0.05"
+      },
+      "tier": "fast"
+    },
+    {
+      "q": "send 5 USDC @Bob",
+      "route": "model",
+      "tool": [
+        "propose_send"
+      ],
+      "sample": {
+        "chain": "base-sepolia",
+        "asset": "USDC",
+        "amount": "5",
+        "to_contact": "Bob"
+      },
+      "tier": "fast"
+    },
+    {
+      "q": "отправь 2 USDC @Bob",
+      "route": "model",
+      "tool": [
+        "propose_send"
+      ],
+      "sample": {
+        "chain": "base-sepolia",
+        "asset": "USDC",
+        "amount": "2",
+        "to_contact": "Bob"
+      },
+      "tier": "fast"
+    },
+    {
+      "q": "pause Courier",
+      "route": "model",
+      "tool": [
+        "propose_agent_action"
+      ],
+      "sample": {
+        "agent": "Courier",
+        "action": "pause"
+      },
+      "tier": "fast"
+    },
+    {
+      "q": "включи Helper",
+      "route": "model",
+      "tool": [
+        "propose_agent_action"
+      ],
+      "sample": {
+        "agent": "Helper",
+        "action": "resume"
+      },
+      "tier": "fast"
+    },
+    {
+      "q": "how do the rails work?",
+      "route": "model",
+      "tool": [
+        "none",
+        "show_help"
+      ],
+      "sample": {
+        "topic": "rails"
+      },
+      "tier": "main"
+    },
+    {
+      "q": "what is a contact in Tide Wallet?",
+      "route": "model",
+      "tool": [
+        "none",
+        "show_help"
+      ],
+      "tier": "fast"
+    },
+    {
+      "q": "как подключить сайт агента?",
+      "route": "model",
+      "tool": [
+        "show_help",
+        "none"
+      ],
+      "sample": {
+        "topic": "connect_site"
+      }
+    },
+    {
+      "q": "show my balance and pause Courier",
+      "route": "model",
+      "tool": [
+        "propose_agent_action",
+        "show_balances"
+      ],
+      "sample": {
+        "agent": "Courier",
+        "action": "pause"
+      }
+    },
+    {
+      "q": "покажи мои агенты и баланс",
+      "route": "model",
+      "tool": [
+        "show_agents_overview",
+        "show_balances"
+      ],
+      "sample": {}
+    },
+    {
+      "q": "show my activty",
+      "route": "model",
+      "tool": [
+        "show_activity"
+      ],
+      "sample": {
+        "scope": "all"
+      }
+    },
+    {
+      "q": "балнс",
+      "route": "model",
+      "tool": [
+        "show_balances",
+        "none"
+      ],
+      "sample": {}
+    },
+    {
+      "q": "report for Courier",
+      "route": "model",
+      "tool": [
+        "show_agent_report"
+      ],
+      "sample": {
+        "agent": "Courier",
+        "period": "week"
+      },
+      "tier": "fast"
+    },
+    {
+      "q": "сколько Courier потратил на этой неделе?",
+      "route": "model",
+      "tool": [
+        "none",
+        "show_agent_status",
+        "show_agent_report"
+      ],
+      "sample": {
+        "agent": "Courier"
+      }
+    },
+    {
+      "q": "explain the refusals of this week",
+      "route": "model",
+      "tool": [
+        "show_activity",
+        "show_refusal_explain",
+        "none"
+      ],
+      "sample": {
+        "scope": "all",
+        "type": "refusals",
+        "period": "week"
+      },
+      "tier": "main"
+    },
+    {
+      "q": "what will the price of ETH be tomorrow?",
+      "route": "model",
+      "tool": [
+        "none"
+      ]
+    },
+    {
+      "q": "tell me a joke about crypto",
+      "route": "model",
+      "tool": [
+        "none"
+      ],
+      "tier": "fast"
+    },
+    {
+      "q": "how did Courier trade this week",
+      "route": "model",
+      "tool": [
+        "show_agent_pnl"
+      ],
+      "sample": {
+        "agent": "Courier",
+        "period": "week"
+      }
+    },
+    {
+      "q": "как торговал Courier за неделю",
+      "route": "model",
+      "tool": [
+        "show_agent_pnl"
+      ],
+      "sample": {
+        "agent": "Courier"
+      }
+    },
+    {
+      "q": "P&L of Courier for the month",
+      "route": "model",
+      "tool": [
+        "show_agent_pnl"
+      ],
+      "sample": {
+        "agent": "Courier",
+        "period": "month"
+      }
+    },
+    {
+      "q": "прибыль и убыток агента Helper",
+      "route": "model",
+      "tool": [
+        "show_agent_pnl"
+      ],
+      "sample": {
+        "agent": "Helper",
+        "period": "week"
+      }
+    },
+    {
+      "q": "why was Courier refused with PRICE_DEVIATION",
+      "route": "model",
+      "tool": [
+        "show_refusal_explain"
+      ],
+      "sample": {
+        "agent": "Courier",
+        "code": "PRICE_DEVIATION"
+      }
+    },
+    {
+      "q": "что значит DRAWDOWN_STOP у Courier",
+      "route": "model",
+      "tool": [
+        "show_refusal_explain",
+        "none"
+      ],
+      "sample": {
+        "agent": "Courier",
+        "code": "DRAWDOWN_STOP"
+      }
+    }
+  ],
+  "rejected": [
+    {
+      "tool": "propose_rail_change",
+      "args": {
+        "agent": "Courier",
+        "rule": "allowlist",
+        "tokens": []
+      },
+      "why": "unknown rule"
+    },
+    {
+      "tool": "propose_rail_change",
+      "args": {
+        "agent": "Courier",
+        "rule": "perTxLimit",
+        "amount_usd": -1
+      },
+      "why": "negative limit"
+    },
+    {
+      "tool": "propose_rail_change",
+      "args": {
+        "agent": "Courier",
+        "rule": "dailyLine",
+        "off": true
+      },
+      "why": "the daily line cannot be off"
+    },
+    {
+      "tool": "propose_rail_change",
+      "args": {
+        "agent": "Courier",
+        "rule": "hours",
+        "hours_from": "25:00",
+        "hours_to": "10:00"
+      },
+      "why": "bad time"
+    },
+    {
+      "tool": "propose_rail_change",
+      "args": {
+        "agent": "0xabababababababababababababababababababab",
+        "rule": "paused",
+        "paused": true
+      },
+      "why": "address as a name"
+    },
+    {
+      "tool": "propose_rail_change",
+      "args": {
+        "agent": "Courier",
+        "rule": "paused",
+        "paused": true,
+        "to": "0x1111111111111111111111111111111111111111"
+      },
+      "why": "extra key with an address"
+    },
+    {
+      "tool": "propose_stop_all",
+      "args": {
+        "agents": "all"
+      },
+      "why": "takes no arguments"
+    },
+    {
+      "tool": "show_rail_simulation",
+      "args": {
+        "agent": "Courier",
+        "kind": "pay",
+        "amount": "30"
+      },
+      "why": "amount must be a number"
+    },
+    {
+      "tool": "show_rail_simulation",
+      "args": {
+        "agent": "Courier",
+        "kind": "pay",
+        "amount": 30,
+        "recipient": "contact"
+      },
+      "why": "contact without a name"
+    },
+    {
+      "tool": "show_rail_simulation",
+      "args": {
+        "agent": "Courier",
+        "kind": "pay",
+        "amount": 30,
+        "address": "0x1111111111111111111111111111111111111111"
+      },
+      "why": "no addresses"
+    },
+    {
+      "tool": "show_refusal_explain",
+      "args": {
+        "code": "DROP_TABLE"
+      },
+      "why": "unknown code"
+    },
+    {
+      "tool": "advise_approval",
+      "args": {
+        "approvalId": "ap 1",
+        "recommendation": "approve",
+        "reasons": [
+          "ok"
+        ]
+      },
+      "why": "bad id"
+    },
+    {
+      "tool": "show_agent_pnl",
+      "args": {
+        "agent": "Courier",
+        "period": "day"
+      },
+      "why": "bad period"
+    },
+    {
+      "tool": "show_agent_pnl",
+      "args": {},
+      "why": "no agent"
+    },
+    {
+      "tool": "show_agent_pnl",
+      "args": {
+        "agent": "Courier",
+        "days": 7
+      },
+      "why": "unknown argument"
+    },
+    {
+      "tool": "show_refusal_explain",
+      "args": {
+        "code": "MARGIN_CALL"
+      },
+      "why": "unknown refusal code"
+    }
+  ]
+}

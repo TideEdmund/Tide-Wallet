@@ -1,0 +1,43 @@
+:root { --paper: #05080b; --paper2: #0a1118; --paper3: #0e1822; --abyss: #03121a; --ink: #e8eff4; --ink2: #c6d4de; --mute: #9db1be; --water: #7fe3ff; --deep: #2a97b8; --silver: #b9c7d1; --bad: #ff8f86;
+  --rule: rgba(190,225,240,.14); --rule2: rgba(190,225,240,.34); --edge: rgba(190,225,240,.3); --mono: ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace; --sans: "Hanken Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif; }
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 var(--sans); }
+main { max-width: 760px; margin: 0 auto; padding: 28px 16px 56px; }
+h1 { font: 400 clamp(40px, 9vw, 72px)/1 Anton, Impact, "Arial Narrow", sans-serif; letter-spacing: .02em; margin: 6px 0 10px; }
+h1 span { color: var(--water); }
+.k { font: 500 12px/1.4 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--mute); margin: 0; }
+.lead { color: var(--ink2); max-width: 60ch; margin: 0 0 20px; }
+code { font: 13px var(--mono); color: var(--water); overflow-wrap: anywhere; }
+.steps { display: grid; gap: 8px; margin: 0 0 16px; }
+.step { display: grid; grid-template-columns: 14px 1fr; gap: 12px; align-items: start; padding: 12px 14px; border: 1px solid var(--rule2); border-radius: 10px; background: var(--paper2); }
+.step b { font: 600 13px var(--mono); letter-spacing: .05em; text-transform: uppercase; }
+.step p { margin: 2px 0 0; color: var(--ink2); font-size: 14px; overflow-wrap: anywhere; }
+.dot { width: 12px; height: 12px; border-radius: 50%; margin-top: 4px; border: 1px solid var(--silver); }
+.step.is-ok .dot { background: var(--water); border-color: var(--water); box-shadow: 0 0 10px rgba(127,227,255,.6); }
+.step.is-wait .dot { border-color: var(--water); }
+.step.is-bad .dot { background: var(--bad); border-color: var(--bad); }
+.card { border: 1px solid var(--rule2); border-radius: 12px; background: var(--paper2); padding: 14px; margin: 0 0 14px; min-width: 0; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+input { flex: 1 1 200px; min-width: 0; font: 15px var(--mono); color: var(--ink); background: var(--paper3); border: 1px solid var(--edge); border-radius: 8px; padding: 10px; min-height: 44px; }
+input:focus, button:focus-visible { outline: 2px solid var(--water); outline-offset: 2px; }
+button { font: 600 13px var(--mono); letter-spacing: .06em; text-transform: uppercase; border-radius: 999px; padding: 10px 18px; min-height: 44px; cursor: pointer; border: 1px solid var(--edge); background: transparent; color: var(--ink); }
+button.solid { background: linear-gradient(180deg, #b9f2ff, #3eb0d2); color: var(--abyss); border-color: transparent; box-shadow: 0 0 18px rgba(127,227,255,.25); }
+button:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
+button.danger { display: block; width: 100%; margin: 22px 0 8px; min-height: 64px; font-size: 18px; border: 2px solid var(--bad); color: var(--bad); border-radius: 14px; background: rgba(255,143,134,.06); }
+button.danger:hover:not(:disabled) { background: rgba(255,143,134,.14); }
+.hint { color: var(--mute); font-size: 14px; margin: 10px 0 0; overflow-wrap: anywhere; }
+.center { text-align: center; }
+.bad-t { color: var(--bad); margin: 0; }
+.lim { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.lim div { border-left: 2px solid var(--water); padding-left: 10px; min-width: 0; }
+.lim b { display: block; font: 400 26px/1.1 Anton, Impact, sans-serif; }
+.lim span { font: 12px var(--mono); color: var(--mute); text-transform: uppercase; letter-spacing: .06em; }
+.jhead { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.journal { list-style: none; margin: 10px 0 0; padding: 0; max-height: 360px; overflow: auto; }
+.journal li { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--rule); font: 13px var(--mono); }
+.journal .t { color: var(--mute); }
+.journal .w { overflow-wrap: anywhere; color: var(--ink2); }
+.journal .v { color: var(--water); text-transform: uppercase; white-space: nowrap; }
+.journal .v.is-bad { color: var(--bad); }
+.journal .v.is-wait { color: var(--silver); }
+@media (max-width: 480px) { .journal li { grid-template-columns: 52px minmax(0, 1fr); } .journal .v { grid-column: 2; } }

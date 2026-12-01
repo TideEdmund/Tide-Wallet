@@ -1,0 +1,38 @@
+{
+  "name": "@tidewallet/agent",
+  "version": "0.1.0",
+  "description": "SDK for AI agents that pay through Tide Wallet (window.tide). The wallet's rails decide; the SDK only shapes requests and answers.",
+  "type": "module",
+  "main": "./src/tide-agent.js",
+  "module": "./src/tide-agent.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./src/tide-agent.js"
+    },
+    "./bridge": {
+      "types": "./bridge.d.ts",
+      "import": "./src/bridge-client.js"
+    },
+    "./iife": "./dist/tide-agent.iife.js"
+  },
+  "files": [
+    "src",
+    "dist",
+    "index.d.ts",
+    "bridge.d.ts",
+    "iife.mjs",
+    "build.mjs",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT",
+  "private": true
+}

@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" role="img" aria-labelledby="t d">
+  <title id="t">Tide Wallet architecture</title>
+  <desc id="d">An agent page talks to window.tide, which goes through the content script bridge to the extension service worker. The service worker holds the engine: vault, rails, signing and network failover. The side panel is the owner's UI. Outside the browser: public network nodes, DefiLlama prices and the optional chat server that holds the model key.</desc>
+  <defs>
+    <style>
+      .bg{fill:#05070a}
+      .zone{fill:none;stroke:#232b36;stroke-width:1.2;stroke-dasharray:5 5}
+      .card{fill:#0d1117;stroke:#2a3340;stroke-width:1.2}
+      .core{fill:#0f1a22;stroke:#7fe3ff;stroke-width:1.4}
+      .h{font:700 14px 'JetBrains Mono',ui-monospace,Menlo,Consolas,monospace;fill:#7fe3ff}
+      .w{font:700 14px 'Hanken Grotesk','Helvetica Neue',Arial,sans-serif;fill:#ffffff}
+      .s{font:500 12px 'Hanken Grotesk','Helvetica Neue',Arial,sans-serif;fill:#a9b3bf}
+      .m{font:500 11px 'JetBrains Mono',ui-monospace,Menlo,Consolas,monospace;fill:#8b95a3}
+      .k{font:600 11px 'JetBrains Mono',ui-monospace,Menlo,Consolas,monospace;fill:#8b95a3;letter-spacing:.08em}
+      .t{font:700 20px 'Hanken Grotesk','Helvetica Neue',Arial,sans-serif;fill:#ffffff}
+      .ln{stroke:#7fe3ff;stroke-width:1.8;fill:none}
+      .ln2{stroke:#a9b3bf;stroke-width:1.4;fill:none;stroke-dasharray:5 4}
+      .lock{font:600 11px 'JetBrains Mono',ui-monospace,Menlo,Consolas,monospace;fill:#6fdc8c}
+    </style>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#7fe3ff"/></marker>
+    <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#a9b3bf"/></marker>
+  </defs>
+  <rect class="bg" width="960" height="520" rx="16"/>
+  <text class="k" x="32" y="40">TIDE WALLET · WHERE THINGS LIVE</text>
+  <text class="t" x="32" y="68">Keys and rails live in the extension. Pages only propose.</text>
+
+  <!-- browser zone -->
+  <rect class="zone" x="24" y="92" width="640" height="400" rx="14"/>
+  <text class="k" x="40" y="114">CHROME</text>
+
+  <!-- agent page -->
+  <rect class="card" x="44" y="132" width="190" height="112" rx="10"/>
+  <text class="w" x="60" y="158">Agent web page</text>
+  <text class="h" x="60" y="182">window.tide</text>
+  <text class="m" x="60" y="202">inpage.js · MAIN world</text>
+  <text class="s" x="60" y="224">only on sites you connect</text>
+
+  <!-- content bridge -->
+  <rect class="card" x="44" y="290" width="190" height="96" rx="10"/>
+  <text class="w" x="60" y="316">Bridge</text>
+  <text class="m" x="60" y="338">content.js · isolated</text>
+  <text class="s" x="60" y="360">known methods, JSON only</text>
+
+  <path class="ln" d="M139 244V286" marker-end="url(#a)"/>
+  <text class="m" x="148" y="270">postMessage</text>
+
+  <!-- service worker -->
+  <rect class="core" x="300" y="132" width="340" height="254" rx="12"/>
+  <text class="w" x="320" y="160">Service worker · bg.js</text>
+  <text class="m" x="320" y="180">origin taken from Chrome, never from the page</text>
+  <rect class="card" x="320" y="196" width="146" height="76" rx="8"/>
+  <text class="h" x="334" y="220">vault.js</text>
+  <text class="s" x="334" y="240">PBKDF2 600k</text>
+  <text class="s" x="334" y="258">AES-GCM 256</text>
+  <rect class="card" x="476" y="196" width="146" height="76" rx="8"/>
+  <text class="h" x="490" y="220">rails</text>
+  <text class="s" x="490" y="240">5 checks, then</text>
+  <text class="s" x="490" y="258">sign · engine.js</text>
+  <rect class="card" x="320" y="284" width="146" height="84" rx="8"/>
+  <text class="h" x="334" y="308">trading.js</text>
+  <text class="s" x="334" y="328">plans · orders</text>
+  <text class="s" x="334" y="346">FIFO P&amp;L</text>
+  <rect class="card" x="476" y="284" width="146" height="84" rx="8"/>
+  <text class="h" x="490" y="308">failover RPC</text>
+  <text class="s" x="490" y="328">primary + fallback</text>
+  <text class="s" x="490" y="346">chainId checked</text>
+
+  <path class="ln" d="M234 338H296" marker-end="url(#a)"/>
+  <text class="m" x="240" y="330">runtime msg</text>
+
+  <!-- side panel -->
+  <rect class="card" x="300" y="410" width="340" height="66" rx="10"/>
+  <text class="w" x="320" y="436">Side panel · panel.js + wallet.js</text>
+  <text class="s" x="320" y="458">the owner: approve, rails, Stop all · no keys here</text>
+  <path class="ln" d="M470 406V390" marker-end="url(#a)" marker-start="url(#a)"/>
+  <text class="m" x="480" y="402">port tm-panel</text>
+
+  <text class="lock" x="44" y="420">recovery phrase: encrypted on disk,</text>
+  <text class="lock" x="44" y="438">plain only in session memory</text>
+  <text class="lock" x="44" y="456">while unlocked</text>
+
+  <!-- outside -->
+  <text class="k" x="700" y="114">OUTSIDE</text>
+  <rect class="card" x="700" y="132" width="236" height="84" rx="10"/>
+  <text class="w" x="716" y="158">Public nodes</text>
+  <text class="s" x="716" y="180">EVM RPC · Esplora · Solana</text>
+  <text class="s" x="716" y="198">TronGrid · Horizon · no API keys</text>
+  <rect class="card" x="700" y="236" width="236" height="66" rx="10"/>
+  <text class="w" x="716" y="262">DefiLlama</text>
+  <text class="s" x="716" y="284">mainnet prices · no address sent</text>
+  <rect class="card" x="700" y="322" width="236" height="100" rx="10"/>
+  <text class="w" x="716" y="348">Chat server (optional)</text>
+  <text class="s" x="716" y="370">holds the model key</text>
+  <text class="s" x="716" y="388">gets no addresses or keys</text>
+  <text class="s" x="716" y="406">"Offline only" sends nothing</text>
+
+  <path class="ln2" d="M640 200H696" marker-end="url(#g)"/>
+  <path class="ln2" d="M640 270H696" marker-end="url(#g)"/>
+  <path class="ln2" d="M640 360H696" marker-end="url(#g)"/>
+  <text class="m" x="700" y="460">CSP connect-src = exactly these hosts</text>
+</svg>

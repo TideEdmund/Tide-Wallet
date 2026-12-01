@@ -1,0 +1,12 @@
+{
+  "name": "tide-mcp",
+  "version": "0.1.0",
+  "description": "MCP server (stdio) with Tide Wallet tools for LLM agents, over tide-bridge. No dependencies. The wallet's rails decide.",
+  "type": "module",
+  "bin": { "tide-mcp": "./server.mjs" },
+  "main": "./server.mjs",
+  "scripts": { "start": "node server.mjs", "test": "node --test test/*.test.js" },
+  "engines": { "node": ">=20" },
+  "license": "MIT",
+  "private": true
+}

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Tide bridge</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/bridge.css">
+</head>
+<body>
+<main>
+  <header>
+    <p class="k">tide-bridge · local · 127.0.0.1 only</p>
+    <h1>TIDE <span>BRIDGE</span></h1>
+    <p class="lead">This tab connects your server agent to Tide Wallet. Every request below goes through <code>window.tide</code> and the rails you set in the wallet. The bridge holds no keys.</p>
+  </header>
+
+  <section class="steps" aria-label="Status">
+    <div class="step" data-b="server"><span class="dot"></span><div><b>Bridge server</b><p data-t="server">checking…</p></div></div>
+    <div class="step" data-b="tide"><span class="dot"></span><div><b>Tide Wallet on this site</b><p data-t="tide">checking…</p></div></div>
+    <div class="step" data-b="agent"><span class="dot"></span><div><b>Agent</b><p data-t="agent">not connected</p></div></div>
+  </section>
+
+  <section class="card" id="keybox" hidden>
+    <p class="bad-t"><b>No bridge key.</b> Open the full link printed by <code>tide-bridge</code> in the terminal (it ends with <code>#k=…</code>).</p>
+  </section>
+
+  <section class="card" id="connectbox">
+    <label for="name" class="k">Agent name (shown to the owner in the wallet)</label>
+    <div class="row">
+      <input id="name" maxlength="24" autocomplete="off" spellcheck="false">
+      <button id="connect" class="solid" type="button" disabled>Connect agent</button>
+    </div>
+    <p class="hint" id="hint">First, in Tide Wallet: <b>Menu → Connected sites → Connect this site</b> for <code id="origin"></code>.</p>
+  </section>
+
+  <section class="card" id="limits" hidden aria-live="polite"></section>
+
+  <section class="card">
+    <div class="jhead"><p class="k">Live journal · who · what · verdict</p><p class="k" id="count">0 requests</p></div>
+    <ol id="journal" class="journal" aria-live="polite"></ol>
+    <p class="hint" id="empty">Requests from your agent appear here as they happen.</p>
+  </section>
+
+  <button id="disconnect" class="danger" type="button">Disconnect</button>
+  <p class="hint center">Disconnect stops the bridge tab and disconnects this site from the wallet. Your agent then gets <code>503 BRIDGE_OFFLINE</code>.</p>
+</main>
+<script src="/sdk/tide-agent.js"></script>
+<script src="/bridge.js"></script>
+</body>
+</html>
