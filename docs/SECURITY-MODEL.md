@@ -1,9 +1,9 @@
 # Security model
 
-What Tide Wallet protects, against whom, and what it does **not** protect. This is the maintainers' own analysis, not an audit.
+What Tide Wallet protects, against whom, and what it does **not** protect. This is the maintainers' own analysis.
 
 > [!WARNING]
-> **No external security audit yet.** Mainnets move real funds. Use test networks or small amounts until an audit is published in the README.
+> Mainnets move real funds. Use test networks or small amounts first.
 
 <p align="center"><img src="images/diagram-keys.svg" alt="Key lifecycle: encrypted at rest, plain only in session memory while unlocked" width="100%"></p>
 
@@ -71,7 +71,7 @@ The chat is local-first. When a question needs the model, the panel sends a **su
 - **Correctness of the agent's intent.** Rails limit how much, where and how fast; they cannot tell whether a trade is wise. No returns are promised.
 - **Public node privacy.** Each network's node sees your address, requests and IP. Bitcoin change goes back to the same address, which links payments.
 - **Background execution guarantees.** Plans, orders and trading sessions need Chrome running and the computer awake.
-- **Mainnet risk before an audit.**
+- **Mainnet risk.**
 
 ## Invariants the tests check
 

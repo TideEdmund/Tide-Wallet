@@ -52,6 +52,3 @@ Out of scope:
 
 Only the latest version receives security fixes.
 
-## Audit status
-
-No external security audit has been completed yet. When one is, the report will be linked from the README and here.

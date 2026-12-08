@@ -1,8 +1,37 @@
 # Changelog
 
-## 0.2.0 — unreleased
+## 0.2.3 — 2026-12-08
 
-Not yet audited. See [SECURITY.md](SECURITY.md). The extension manifest still reports 0.1.0 until this version is released.
+**Assistant**
+- The model answers. Only the quick buttons (What's pending, My agents, Activity, Help), the guide questions as written, a refusal click and the swap draft are answered on the device.
+- No offline mode: if the server does not answer, the chat says so and offers Try again instead of a stand-in answer.
+- The model can show an "Open Tide Hub" button (`show_hub`).
+
+**Tide Hub and Tide Pass**
+- A Tide Hub tab: releases and news from the server feed (`GET /hub/news`), with the copy bundled in the build when offline.
+- A banner carousel under the network picker on Home (images shipped in the package, `static/hub/`); pauses on hover and focus, no auto-turn with reduced motion.
+- Tide Pass: holder tiers of the future TIDE token on Robinhood Chain by share of supply (Ripple 0.01 %, Current 0.1 %, Tide 0.5 %). The wallet reads the balance itself. Perks are product features only: themes, a holder ring, more open plans and orders per agent, longer trading sessions, an assistant reserve, early posts and roadmap votes. No payouts, no yield, no fee share. `PASS_TOKEN` is empty until TIDE is live.
+- Opt-in pass link: a signed plain-text message (no transaction) -> a 24 h pass token from the chat server (`POST /pass/link`); votes `POST /hub/vote`.
+
+**Fixes**
+- The agent bridge refuses to move money if its idempotency journal cannot be read or written (`JOURNAL_UNAVAILABLE`).
+- A balance read that finishes after the wallet is erased writes nothing.
+
+## 0.2.2 — 2026-12-06
+
+- Confirm screens for swap, send and agent approvals: what you pay, what you receive, the minimum in its own box, a real-funds banner on mainnets.
+- Amounts in dollars on Swap and Send (ETH ⇄ $).
+- Mainnets in the agent connect sheet, with a real-funds note and a checkbox (checked again by the engine).
+- The assistant understands coin names, typos and dollar amounts, and answers cross-network swap requests honestly.
+- Solana: a backup node when a public node refuses browser-extension requests (401 / 403).
+- viem 2.58.10.
+
+## 0.2.1 — 2026-12-02
+
+- Token pages with a price chart, transaction status bar and receipts, an in-wallet guide and a simulated test agent.
+
+## 0.2.0 — 2026-12-01
+
 
 **Agent trading** ([docs/TRADING.md](docs/TRADING.md))
 - Plans: `dca`, `rebalance`, `recurring_payment` with a schedule (1 min – 90 days), `until` / `maxRuns` and a hard USD budget. Orders: `limit_buy`, `limit_sell`, `take_profit`, `stop_loss` (expiry up to 90 days, default 7).
@@ -52,7 +81,6 @@ Not yet audited. See [SECURITY.md](SECURITY.md). The extension manifest still re
 
 ## 0.1.0 — first release
 
-Not yet audited. See [SECURITY.md](SECURITY.md).
 
 **Wallet**
 - Self-custody: 12-word recovery phrase, password-encrypted vault (PBKDF2-SHA256 600k + AES-GCM-256), session-only plaintext, auto-lock, back-off after wrong passwords, *Forgot password* via the recovery phrase or *Erase*.

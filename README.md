@@ -9,10 +9,9 @@
 You draw the line. The agent spends below it and stops at it.</p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-0.2.0%20unreleased-0e0f12">
+  <img alt="version" src="https://img.shields.io/badge/version-0.2.3-0e0f12">
   <img alt="Chrome MV3" src="https://img.shields.io/badge/Chrome-Manifest%20V3-0e0f12">
-  <img alt="security" src="https://img.shields.io/badge/external%20audit-not%20yet-b3261e">
-  <img alt="tests" src="https://img.shields.io/badge/unit%20tests-232%20%2B%2030%20SDK-0e0f12">
+  <img alt="tests" src="https://img.shields.io/badge/unit%20tests-283%20%2B%2031%20SDK-0e0f12">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-0e0f12">
 </p>
 
@@ -30,7 +29,7 @@ You draw the line. The agent spends below it and stops at it.</p>
 </p>
 
 > [!WARNING]
-> **Tide Wallet has not had an external security audit yet.** It supports mainnets that move real funds. Start with small amounts until an audit is published here. Crypto transactions are irreversible. Not financial advice.
+> It supports mainnets that move real funds. Start with small amounts. Crypto transactions are irreversible. Not financial advice.
 
 ---
 
@@ -160,7 +159,7 @@ Release build: `CHAT_PROXY=https://your-chat-server node build.mjs --release`, o
 Counts below are from the current tree.
 
 ```bash
-cd extension && npm test                              # 232 unit tests, no network: engine, rails, trading, session, non-EVM vectors, prices, chat
+cd extension && npm test                              # 283 unit tests, no network: engine, rails, trading, session, non-EVM vectors, prices, chat
 cd sdk && npm test                                    # 30 tests: SDK, bridge, MCP (in-memory wallet)
 cd sdk/python && python -m unittest test_tide_client.py   # 3 tests
 cd server/chat-proxy && npm test                      # 33 checks, no key, no network
@@ -208,7 +207,6 @@ Everything in this repository is in English; the wallet chat itself also underst
 ## Security
 
 - **Report a vulnerability privately:** see **[SECURITY.md](SECURITY.md)**. Please do not open a public issue.
-- **Status:** internal tests only. No external audit yet; when there is one, the report will be linked here.
 - The wallet will never ask for your recovery phrase in a message, a form or a chat.
 
 ## License

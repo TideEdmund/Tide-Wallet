@@ -185,7 +185,6 @@ const r = await window.tide.request({ method: 'tide_propose', params: {
 
 **Not done yet**
 
-- **No external security audit.** Start with small amounts until a report is linked in the README.
 - Not yet in the Chrome Web Store.
 - Swaps on Bitcoin, Solana, Tron and Stellar; agents on non-EVM networks; Tempo.
 

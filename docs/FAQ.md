@@ -12,7 +12,7 @@ Short answers. Step-by-step instructions are in the **[User guide](USER-GUIDE.md
 A self-custody crypto wallet for Chrome that lets AI agents pay, swap and run simple trading plans for you, but only inside limits you set (the *rails*). You draw the line; the agent spends below it and stops at it.
 
 ### Is it safe to use with real money?
-It works on mainnets with real funds, but it has **not had an external security audit yet**. Start with amounts you can afford to lose. When an audit is done, the report will be linked in the [README](../README.md).
+It works on mainnets with real funds. Start with amounts you can afford to lose.
 
 ### Is there a token, an airdrop or rewards?
 No. There is no token, nothing to buy and no rewards. Anyone offering a "Tide Wallet token" is not us.

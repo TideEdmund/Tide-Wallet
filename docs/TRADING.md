@@ -5,7 +5,7 @@ An agent can ask the wallet to run a **plan** (DCA, rebalance, recurring payment
 Source of truth: `extension/src/core/trading.js` (pure checks and arithmetic) and the trading part of `extension/src/core/engine.js`. Agent-side calls: [AGENT-API.md](AGENT-API.md). Rails and codes: [RAILS.md](RAILS.md).
 
 > [!IMPORTANT]
-> Trading is a tool, not a strategy. Tide Wallet does not predict prices and makes no promise of returns. Plans and orders can lose money. The wallet is **not externally audited yet**. Agents trade on **EVM networks only**. Not financial advice.
+> Trading is a tool, not a strategy. Tide Wallet does not predict prices and makes no promise of returns. Plans and orders can lose money. Agents trade on **EVM networks only**. Not financial advice.
 
 ## The model in one table
 

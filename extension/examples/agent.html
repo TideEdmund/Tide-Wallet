@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tide Wallet · example agent</title>
+<style>
+  :root { --ink: #0e0f12; --paper: #e7e8eb; --mute: #4f545d; --bad: #b3261e; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+  main { max-width: 640px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 28px; margin: 0 0 4px; } p { margin: 6px 0; }
+  .k { font: 500 12px ui-monospace, Menlo, Consolas, monospace; letter-spacing: .06em; text-transform: uppercase; color: var(--mute); }
+  fieldset { border: 1px solid var(--ink); padding: 12px; margin: 16px 0; display: grid; gap: 8px; }
+  label { display: grid; gap: 4px; } input { font: 15px ui-monospace, Menlo, Consolas, monospace; padding: 8px; border: 1px solid var(--ink); background: #fff; }
+  button { font: 500 13px ui-monospace, Menlo, Consolas, monospace; text-transform: uppercase; letter-spacing: .06em; padding: 10px 14px; border: 1px solid var(--ink); background: var(--ink); color: #f2f3f5; cursor: pointer; min-height: 44px; }
+  button.ghost { background: transparent; color: var(--ink); }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; }
+  pre { background: #fff; border: 1px solid var(--ink); padding: 12px; overflow: auto; font-size: 13px; min-height: 3em; white-space: pre-wrap; }
+  .bad { color: var(--bad); }
+</style>
+</head>
+<body>
+<main>
+  <p class="k">Tide Wallet · example agent page · test networks</p>
+  <h1>Example agent</h1>
+  <p>A page that acts as an AI agent and pays (or swaps) through <code>window.tide</code>. Every payment and swap passes the owner's rails. Source: <code>extension/examples/agent.html</code>.</p>
+  <p id="prov" class="k">checking for Tide Wallet…</p>
+  <p id="howto" hidden>No <code>window.tide</code> here yet. Tide Wallet runs only on sites its owner connects: open the wallet panel → <b>Menu → Connected sites → Connect this site</b>, allow this site in Chrome's prompt, then press <b>Connect</b> below (the provider appears right away; if not, reload this page).</p>
+
+  <fieldset><legend class="k">1 · Connect</legend>
+    <label>Agent name <input id="name" value="Example agent" maxlength="24"></label>
+    <div class="row"><button id="connect" type="button">Connect</button><button id="info" class="ghost" type="button">Info</button><button id="disconnect" class="ghost" type="button">Disconnect</button></div>
+  </fieldset>
+
+  <fieldset><legend class="k">2 · Propose a payment (USDC)</legend>
+    <label>Network <input id="chain" value="base-sepolia"></label>
+    <label>Amount <input id="amount" value="1" inputmode="decimal"></label>
+    <label>To <input id="to" placeholder="0x…" spellcheck="false"></label>
+    <label>Price source <input id="source" value="price feed"></label>
+    <label>What for <input id="what" value="data feed"></label>
+    <div class="row"><button id="propose" type="button">Propose</button></div>
+  </fieldset>
+
+  <fieldset><legend class="k">3 · Try a swap (through the rails)</legend>
+    <p>Works only if the owner turned on <b>Can swap</b> in the agent card. Coins outside the agent's swap list are refused; slippage is fixed at 0.5 %.</p>
+    <label>Network <input id="s-chain" value="base-sepolia"></label>
+    <div class="row"><label>From <input id="s-from" value="USDC" maxlength="12"></label><label>To <input id="s-to" value="ETH" maxlength="12"></label></div>
+    <label>Amount (in the coin it gives) <input id="s-amount" value="1" inputmode="decimal"></label>
+    <label>Price source <input id="s-source" value="pool quote"></label>
+    <div class="row"><button id="swap" type="button">Try a swap</button></div>
+  </fieldset>
+
+  <p class="k">Answer</p>
+  <pre id="out" aria-live="polite"></pre>
+</main>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  function show(x) { $('out').textContent = JSON.stringify(x, null, 2); $('out').classList.toggle('bad', !!(x && x.ok === false)); }
+  function call(method, params) {
+    if (!window.tide) { show({ ok: false, code: 'NO_PROVIDER', message: 'Tide Wallet extension is not installed or not allowed on this page.' }); return Promise.resolve(null); }
+    return window.tide.request({ method: method, params: params || {} }).then(function (r) { show(r); return r; });
+  }
+  // window.tide exists only on sites the owner connected in the panel (Connect this site); it may appear without a reload
+  function ready() { $('prov').textContent = window.tide ? 'Tide Wallet found · provider v' + window.tide.version : 'Tide Wallet is not on this site yet'; $('howto').hidden = !!window.tide; }
+  window.addEventListener('tide#initialized', ready);
+  if (window.tide) ready(); else setTimeout(ready, 600);
+
+  // connection: the owner decides in the Tide Wallet panel; the page polls tide_info until connected
+  var poll = 0;
+  $('connect').addEventListener('click', function () {
+    call('tide_connect', { name: $('name').value, reason: 'example agent page' }).then(function (r) {
+      clearInterval(poll); if (!r || r.status !== 'pending') return;
+      poll = setInterval(function () { call('tide_info').then(function (i) { if (!i || i.connected || !i.pending) clearInterval(poll); }); }, 2000);
+    });
+  });
+  $('info').addEventListener('click', function () { call('tide_info'); });
+  $('disconnect').addEventListener('click', function () { call('tide_disconnect'); });
+
+  // payment and swap: allowed / refused at once; needs_approval: poll tide_status until the owner decides (time-lock 10 s by default, the owner may set 30 s – 5 min; see expiresAt)
+  var spoll = 0;
+  function follow(r) {
+    clearInterval(spoll); if (!r || r.verdict !== 'needs_approval') return;
+    spoll = setInterval(function () { call('tide_status', { approvalId: r.approvalId }).then(function (s) { if (!s || s.status !== 'pending') clearInterval(spoll); }); }, 1000);
+  }
+  $('swap').addEventListener('click', function () {
+    call('tide_swap', { chain: $('s-chain').value, from: $('s-from').value.trim(), to: $('s-to').value.trim(), amount: Number($('s-amount').value), source: $('s-source').value || null, what: 'example swap' }).then(follow);
+  });
+  $('propose').addEventListener('click', function () {
+    call('tide_propose', { chain: $('chain').value, asset: 'USDC', amount: Number($('amount').value), to: $('to').value.trim(), source: $('source').value || null, what: $('what').value })
+      .then(function (r) {
+        clearInterval(spoll); if (!r || r.verdict !== 'needs_approval') return;
+        spoll = setInterval(function () { call('tide_status', { approvalId: r.approvalId }).then(function (s) { if (!s || s.status !== 'pending') clearInterval(spoll); }); }, 1000);
+      });
+  });
+})();
+</script>
+</body>
+</html>

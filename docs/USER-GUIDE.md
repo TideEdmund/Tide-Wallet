@@ -3,7 +3,7 @@
 Everything you need to use Tide Wallet day to day: install it, create or restore a wallet, keep your recovery phrase safe, send, receive and swap, and let AI agents spend within limits you set.
 
 > [!WARNING]
-> **No external security audit yet.** Mainnets move real money and transactions cannot be undone. Start with small amounts.
+> Mainnets move real money and transactions cannot be undone. Start with small amounts.
 
 **Contents:** [Install](#install) · [Create a wallet](#create-a-wallet) · [Restore a wallet](#restore-a-wallet) · [Your recovery phrase](#your-recovery-phrase) · [Lock and unlock](#lock-and-unlock) · [Forgot your password](#forgot-your-password) · [Accounts](#accounts) · [Receive](#receive) · [Send](#send) · [Swap](#swap) · [Networks](#networks) · [History](#history) · [Contacts](#contacts) · [AI agents](#ai-agents) · [Approvals](#approvals) · [Stop all agents](#stop-all-agents) · [Plans and orders](#plans-and-orders) · [Chat](#chat) · [Settings](#settings) · [Remove the wallet](#remove-the-wallet) · [Troubleshooting](#troubleshooting) · [Stay safe](#stay-safe) · [FAQ](FAQ.md)
 
