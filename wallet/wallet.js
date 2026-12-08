@@ -16,6 +16,7 @@
   var ICON = {
     back: 'M15 5l-7 7 7 7', more: 'M5.5 12h.01M12 12h.01M18.5 12h.01', close: 'M6 6l12 12M18 6L6 18', copy: 'M9 9h10v10H9zM5 15V5h10',
     eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5z',
+    refresh: 'M20 12a8 8 0 11-2.34-5.66M20 4v5h-5',
     eyeoff: 'M3 3l18 18M10.6 6.1A10 10 0 0112 6c6 0 10 6 10 6a17 17 0 01-3.2 3.8M6.6 6.6C3.8 8.4 2 12 2 12s4 7 10 7a9.7 9.7 0 004.4-1',
     plus: 'M12 5v14M5 12h14', swap: 'M7 4v14M4 15l3 3 3-3M17 20V6M14 9l3-3 3 3',
     bridge: 'M3 17c3-6 15-6 18 0M3 17h18M7 13v4M12 11.5V17M17 13v4', send: 'M6 18L18 6M9 6h9v9', recv: 'M18 6L6 18M15 18H6V9',
@@ -135,6 +136,19 @@
     return el;
   }
   function num(v) { var n = Number(String(v).replace(/,/g, '')); return isFinite(n) ? n : NaN; }
+  // v0.2.2: amount in dollars <-> coin units (pure; unit tests in extension/test/amount-units.test.js)
+  // coin decimals are capped at 8 for typing; the result is rounded DOWN (never more than the dollars typed); a dollar amount that is the
+  // whole balance up to half a cent (the person typed the shown balance) gives the exact balance, never more.
+  function floorDec(x, d) { x = Number(x); if (!(x > 0) || !isFinite(x)) return 0; d = Math.max(0, Math.min(8, d | 0)); var f = Math.pow(10, d); return Math.floor(x * f * (1 + 1e-12)) / f; }
+  function usdToCoin(usdAmt, price, dec, bal) {
+    usdAmt = Number(usdAmt); price = Number(price); if (!(usdAmt > 0) || !(price > 0) || !isFinite(usdAmt) || !isFinite(price)) return 0;
+    var d = Number.isInteger(dec) && dec >= 0 ? Math.min(dec, 8) : 8, c = floorDec(usdAmt / price, d);
+    bal = Number(bal);
+    if (bal > 0 && c > bal) return (c - bal) * price < 0.005 ? bal : c;
+    if (bal > 0 && c < bal && (bal - c) * price < 0.005 && Math.abs(usdAmt - bal * price) < 0.005) return bal;   // "$12.34" typed for a balance worth $12.3449: the whole balance
+    return c;
+  }
+  function coinToUsd(c, price) { c = Number(c); price = Number(price); return c > 0 && price > 0 && isFinite(c * price) ? Math.round(c * price * 100) / 100 : 0; }
   function plainErr(r) {
     if (!r) return 'Something went wrong. Try again.';
     if (r.code === 'BUSY') return 'Another action is still running. Wait a moment and try again.';
@@ -147,6 +161,9 @@
   function createApp(host, api, opts) {
     // wallet chat: only if the panel provided an adapter (the extension and its demo); no chat on the landing with the mock
     var chatApi = opts && opts.chat && typeof opts.chat.send === 'function' ? opts.chat : null;
+    // Tide Hub feed: the panel's adapter (extension) or the mock's api.hub object (landing); Tide Pass: api.getPass (engine / mock)
+    var hubApi = opts && opts.hub && typeof opts.hub.news === 'function' ? opts.hub : api.hub && typeof api.hub === 'object' && typeof api.hub.news === 'function' ? api.hub : null;
+    var PASS = typeof api.getPass === 'function';
     var canAgentSwap = typeof api.agentSwap === 'function';
     // rails v2 (templates, limits, hours, access, report) and the panic button: only if the engine supports them (the landing mock does not)
     var RAILS2 = typeof api.agentReport === 'function', canPanic = typeof api.stopAllAgents === 'function';
@@ -154,9 +171,15 @@
     var S = {
       view: 'home', params: {}, tab: 'tokens', chain: 'all', hideBal: false, q: '', hideZero: true,
       state: api.getState(), bal: null, balErr: null, agents: null, agErr: null, acts: null, actErr: null, approvals: [], apSig: '', at: {},
-      wallets: null, tokens: {}, onData: null, open: {}, lastSwap: {}
+      wallets: null, tokens: {}, onData: null, open: {}, lastSwap: {}, pass: null, hub: null
     };
     S.prevWallet = S.state && S.state.activeWalletId;
+    // hide balance (eye on Home): remembered in this browser; masks the total, every coin amount and value, section totals, 24 h change and agent amounts
+    var HIDE_KEY = 'tw.hideBal';
+    try { S.hideBal = localStorage.getItem(HIDE_KEY) === '1'; } catch (e) { /* storage off */ }
+    function setHideBal(on) { S.hideBal = !!on; try { localStorage.setItem(HIDE_KEY, on ? '1' : '0'); } catch (e) { /* storage off */ } }
+    var MASK = '•••';
+    function usdM(n) { return S.hideBal ? '$' + MASK : usd(n); }
     var chains = api.listChains();
     // network filter above the coin list: 'all' or a live network; the choice survives a panel restart (localStorage, network id only)
     function liveChain(id) { return chains.some(function (c) { return c.id === id && c.enabled !== false; }); }
@@ -223,8 +246,39 @@
     // the "Mainnet · real funds" line on confirmation screens (one, visible, unobtrusive)
     function mainnetNote(id) {
       if (!isMain(id)) return null; var c = chainObj(id);
-      return h('div', { class: 'tw-mainnet', 'data-tw': 'mainnet-note', role: 'note' }, [netLogo(id, 's'), h('span', { text: 'Mainnet · real funds · ' + c.name + (c.chainId ? ' (chain ' + c.chainId + ')' : '') })]);
+      // v0.2.2: a compact banner: lock icon, "Mainnet · real funds", network name and chain id, network logo on the right
+      return h('div', { class: 'tw-mainnet', 'data-tw': 'mainnet-note', role: 'note' }, [h('span', { class: 'tw-mn-ic', 'aria-hidden': 'true' }, icon('lock')),
+        h('span', { class: 'tw-mn-txt' }, [h('b', { text: 'Mainnet · real funds' }), h('span', { text: ' · ' + c.name + (c.chainId ? ' (chain ' + c.chainId + ')' : '') })]), netLogo(id, 's')]);
     }
+    // ---- v0.2.2 confirmation kit (swap, send, bridge, agent requests): token cards, an arrow, rows, the minimum box, network banner / chip ----
+    // network: mainnet = the real-funds banner; a test network = a calm "Test network" chip; the landing mock = the network name only
+    function cfNet(id) {
+      if (isMain(id)) return mainnetNote(id);
+      var c = chainObj(id), test = REALMODE && c && c.testnet;
+      return h('div', { class: 'tw-cf-net' + (test ? ' is-test' : ''), 'data-tw': test ? 'test-chip' : 'cf-net', role: 'note' }, [netLogo(id, 's'), h('span', { text: (test ? 'Test network · ' : '') + chainName(id) + (test ? ' · no real value' : '') })]);
+    }
+    // a token card: label ("You pay"), coin with its network badge, amount, symbol, USD value
+    function cfTok(label, sym, chain, amount, usdV, tw, approx) {
+      return h('div', { class: 'tw-cf-tok', 'data-tw': tw || null }, [h('span', { class: 'tw-k', text: label }),
+        h('div', { class: 'tw-cf-tok-row' }, [tcoin(sym, chain), h('span', { class: 'tw-cf-amt' }, [h('b', { class: 'tw-mono', text: (approx ? '≈ ' : '') + amt(amount) }), h('span', { class: 'tw-cf-sym', text: ' ' + sym })])]),
+        h('small', { class: 'tw-cf-usd tw-mono', text: usdV > 0 ? '≈ ' + usdP(usdV) : 'no price' })]);
+    }
+    // recipient card: name (contact / own account) or a short address + copy; the full address stays visible under it
+    function cfTo(name, addr, nx) {
+      return h('div', { class: 'tw-cf-tok tw-cf-to', 'data-tw': 'cf-to' }, [h('span', { class: 'tw-k', text: 'To' }),
+        h('div', { class: 'tw-cf-tok-row' }, [h('span', { class: 'tw-cf-avatar', 'aria-hidden': 'true' }, icon(name ? 'book' : 'send')), h('span', { class: 'tw-cf-amt' }, [h('b', { text: name || short(addr) })]), copyBtn(addr, 'Address')]),
+        h('small', { class: 'tw-cf-addr tw-mono' + (nx ? ' tw-wrap' : ''), text: addr })]);
+    }
+    function cfPair(a, b) { return h('div', { class: 'tw-cf-pair' }, [a, h('div', { class: 'tw-cf-arrow', 'aria-hidden': 'true' }, icon('up')), b]); }
+    // rows: [label, value (text or node), tw?, cls?]
+    function cfRows(list) {
+      return h('dl', { class: 'tw-cf-rows' }, list.filter(Boolean).reduce(function (acc, r) { acc.push(h('dt', { text: r[0] }), typeof r[1] === 'string' ? h('dd', { 'data-tw': r[2] || null, class: r[3] || null, text: r[1] }) : h('dd', { 'data-tw': r[2] || null, class: r[3] || null }, r[1])); return acc; }, []));
+    }
+    function cfMin(text, tw) { return h('div', { class: 'tw-cf-min', 'data-tw': tw || 'cf-min', role: 'note' }, [h('span', { class: 'tw-cf-min-ic', 'aria-hidden': 'true' }, icon('check')), h('span', { text: text })]); }
+    // price impact: green below 0.5 %, amber up to 3 %, red above
+    function impEl(p) { p = Number(p) || 0; var k = p < 0.5 ? 'ok' : p < 3 ? 'mid' : 'bad'; return h('span', { class: 'tw-imp is-' + k, 'data-tw': 'impact', 'data-level': k, text: p.toFixed(3) + '%' }); }
+    // fee as coin + USD: "≤ 0.00002 ETH ≈ $0.05"
+    function feeCoinUsd(chain, sym, x, le) { var pp = priceInfo(chain, sym), u = pp && x > 0 ? x * pp.usd : 0; return (le ? '≤ ' : '') + feeAmt(x) + ' ' + sym + (u > 0 ? ' ≈ ' + usdP(u) : ''); }
     var SENT_KEY = 'tw.sentNets';                                         // networks with a send from this browser already (ids only)
     function sentBefore(id) { try { return (JSON.parse(localStorage.getItem(SENT_KEY) || '[]') || []).indexOf(id) >= 0; } catch (e) { return true; } }
     function markSent(id) { try { var a = JSON.parse(localStorage.getItem(SENT_KEY) || '[]') || []; if (a.indexOf(id) < 0) { a.push(id); localStorage.setItem(SENT_KEY, JSON.stringify(a.slice(-40))); } } catch (e) { /* storage off */ } }
@@ -388,7 +442,7 @@
     function guardList(r) { return Array.isArray(r) ? null : (r && r.code === 'LOCKED' ? 'LOCKED' : plainErr(r)); }
     function loadBal() { if (S.state.locked) return Promise.resolve(); return api.getBalances().then(function (r) { if (dead) return; if (r && r.ok === false) { if (r.code !== 'LOCKED') S.balErr = plainErr(r); } else { S.bal = r; S.balErr = null; } notify('bal'); }, function () { S.balErr = 'Balances did not load.'; notify('bal'); }); }
     function loadAgents() { if (S.state.locked) return Promise.resolve(); return api.listAgents().then(function (r) { if (dead) return; var e = guardList(r); if (e === 'LOCKED') return; if (e) S.agErr = e; else { S.agents = r; S.agErr = null; } notify('agents'); }, function () { S.agErr = 'Agents did not load.'; notify('agents'); }); }
-    function loadActs() { if (S.state.locked) return Promise.resolve(); return api.getActivity(80).then(function (r) { if (dead) return; var e = guardList(r); if (e === 'LOCKED') return; if (e) S.actErr = e; else { freshActs(r); S.acts = r; S.actErr = null; } notify('acts'); if (!S.awayDone && S.acts) { S.awayDone = 1; away(); } }, function () { S.actErr = 'Activity did not load.'; notify('acts'); }); }
+    function loadActs() { if (S.state.locked) return Promise.resolve(); return api.getActivity(80).then(function (r) { if (dead) return; var e = guardList(r); if (e === 'LOCKED') return; if (e) S.actErr = e; else { freshActs(r); S.acts = r; S.actErr = null; txbSync(r); } notify('acts'); if (!S.awayDone && S.acts) { S.awayDone = 1; away(); } }, function () { S.actErr = 'Activity did not load.'; notify('acts'); }); }
     function loadWallets() { if (S.state.locked) return Promise.resolve(); return api.listWallets().then(function (r) { if (dead || !Array.isArray(r)) return; S.wallets = r; notify('wallets'); }); }
     function loadTokens() { return Promise.all(chains.map(function (c) { return api.listTokens(c.id, '').then(function (l) { S.tokens[c.id] = cleanToks(l); }); })).then(function () { loadFavs(); notify('tokens'); }); }
     // ui6: "Ether (test)", "Dai Stablecoin (demo)" → "Ether", "Dai Stablecoin" on screen (engine and registry unchanged; the network is called Sepolia anyway)
@@ -406,7 +460,7 @@
       });
     }
     function loadAll() {
-      loadWallets(); loadBal(); loadAgents(); loadActs(); loadApprovals(); loadTokens(); loadContacts(); loadSites(); loadPrices(); if (TRADING) loadTrading();
+      loadWallets(); loadBal(); loadAgents(); loadActs(); loadApprovals(); loadTokens(); loadContacts(); loadSites(); loadPrices(); if (TRADING) loadTrading(); loadPass(false); loadHub(false);
       if (RAILS2 && typeof api.listTemplates === 'function') Promise.resolve(api.listTemplates()).then(function (l) { if (!dead && Array.isArray(l)) { S.templates = l; notify('agents'); } }, function () { /* */ });
     }
     // sites the owner allowed window.tide on (extension); the landing mock has no such method
@@ -454,7 +508,9 @@
       }
       S.prevWallet = st.activeWalletId;
     }));
-    offs.push(api.on('activity', function () { schedule('acts'); schedule('bal'); }));
+    offs.push(api.on('activity', function (d) { txbTrack(d); schedule('acts'); schedule('bal'); }));
+    var onVisible = function () { if (!dead && document.visibilityState === 'visible' && S.view === 'home') schedule('bal'); };
+    document.addEventListener('visibilitychange', onVisible); offs.push(function () { document.removeEventListener('visibilitychange', onVisible); });
     offs.push(api.on('agent', function (d) { schedule('agents'); animAgent(d); }));
     offs.push(api.on('approval', function (d) { if (!animApproval(d)) schedule('approvals'); schedule('agents'); }));
     offs.push(api.on('txstep', function (d) { if (d && (d.planId || d.orderId)) onTradeStep(d); else onTxStep(d); }));
@@ -528,7 +584,7 @@
       var isPlan = kind === 'plan', pend = x.status === 'pending', msg = h('div'), P0 = x.params || {};
       var coins = isPlan ? (x.type === 'dca' ? [P0.from, P0.to] : x.type === 'rebalance' ? Object.keys(P0.targets || {}) : ['USDC']) : [x.from, x.to];
       var tag = isPlan ? ({ dca: 'DCA', rebalance: 'rebalance', recurring_payment: 'subscription' }[x.type] || x.type) : String(x.type).replace('_', ' ');
-      var el = h('div', { class: 'tw-req tw-tcard' + (pend ? ' is-pending' : '') + ' is-' + x.status + enterCls(x, pend), 'data-tw': 'tcard', 'data-kind': kind, 'data-id': x.id, 'data-status': x.status }, [
+      var el = h('div', { class: 'tw-req tw-tcard tw-cf-card' + (pend ? ' is-pending' : '') + ' is-' + x.status + enterCls(x, pend), 'data-tw': 'tcard', 'data-kind': kind, 'data-id': x.id, 'data-status': x.status }, [
         h('div', { class: 'tw-req-top' }, [h('b', { text: x.agent }), h('span', { class: 'tw-tag', text: tag }), h('span', { class: 'tw-stxt' + (/cancelled|rejected|expired|failed/.test(x.status) ? ' is-refused' : ''), 'data-tw': 'tcard-status', text: TST[x.status] || x.status })]),
         h('div', { class: 'tw-tcard-what' }, [h('span', { class: 'tw-pcard-coins', 'aria-hidden': 'true' }, coins.slice(0, 3).map(function (s) { return tcoin(s, x.chain, true); })), h('span', { 'data-tw': 'tcard-text', text: x.text })])]);
       var facts = [];
@@ -545,6 +601,7 @@
       }
       facts.push(['Network', chainName(x.chain) + (x.source ? ' · source: ' + x.source : '') + (x.origin ? ' · from ' + x.origin : '')]);
       if (x.endReason && !pend && x.status !== 'active') facts.push(['Ended', String(x.endReason)]);
+      if (pend) el.appendChild(cfNet(x.chain));
       el.appendChild(h('dl', { class: 'tw-dl tw-tcard-dl' }, facts.reduce(function (acc, f) { acc.push(h('dt', { text: f[0] }), h('dd', { text: f[1] })); return acc; }, [])));
       if (isPlan) { var fr = x.budget > 0 ? Math.min(1, x.spent / x.budget) : 0; el.appendChild(h('div', { class: 'tw-tbudget', role: 'progressbar', 'aria-label': 'Budget used', 'aria-valuemin': '0', 'aria-valuemax': String(x.budget), 'aria-valuenow': String(x.spent) }, h('i', { style: 'transform:scaleX(' + fr.toFixed(3) + ')' }))); }
       if (!o.compact) el.appendChild(h('p', { class: 'tw-tcard-note', title: TRADE_HONEST, text: isPlan ? 'One approval · each step checked by the rails · runs while the browser is open.' : 'Acts at the trigger price, rails checked · watches while the browser is open.' }));
@@ -848,20 +905,26 @@
     window.addEventListener('pagehide', seenSet); offs.push(function () { window.removeEventListener('pagehide', seenSet); });
 
     // ---------- navigation ----------
-    var PARENT = { agent: ['agents'], newagent: ['agents'], inbox: ['agents'], plans: ['agents'], bridgestatus: ['activity'],
+    var PARENT = { hub: ['home'], token: ['home'], tx: ['activity'], agent: ['agents'], newagent: ['agents'], inbox: ['agents'], plans: ['agents'], bridgestatus: ['activity'],
       menu: ['home'], settings: ['menu'], contacts: ['menu'], sites: ['menu'], networks: ['menu'], support: ['menu'], about: ['menu'] };
     function go(view, params) { var inside = W.contains(document.activeElement); clearViewTimers(); closeSheet(true); S.view = view; S.params = params || {}; S.onData = null; render(); body.scrollTop = 0; if (inside && !W.contains(document.activeElement)) focusView(); }
     var MENU_VIEWS = { menu: 1, settings: 1, contacts: 1, sites: 1, networks: 1, support: 1, about: 1 };
-    function back(to) { var p = to || (S.params && S.params.backTo) || PARENT[S.view] || ['home']; go(p[1] === 'agents' || p[1] === 'activity' ? p[1] : p[0]); }   // old ['home','agents'] from backTo lead to the tab screen
+    function back(to) {
+      var p = to || (S.params && S.params.backTo) || PARENT[S.view] || ['home'], from = S.view, hs = S.params && S.params.homeScroll;
+      if (p[0] === 'token' && S.tokRet) { go('token', S.tokRet); return; }                     // Receive / Swap / Send opened from a token page return to it
+      go(p[1] === 'agents' || p[1] === 'activity' ? p[1] : p[0]);                               // old ['home','agents'] from backTo lead to the tab screen
+      if (from === 'token' && S.view === 'home' && hs > 0) body.scrollTop = hs;                // the coin list keeps its scroll position
+    }   // old ['home','agents'] from backTo lead to the tab screen
     function render() {
       if (dead) return;
-      S.onData = null; S.onChatViews = null; S.chatAsk = null;
+      S.onData = null; S.onChatViews = null; S.chatAsk = null; S.chatSay = null; S.chatReply = null; S.chatSettings = null;
       if (S.state.locked) { W.classList.add('is-locked'); top.hidden = true; top.replaceChildren(); navEl.hidden = true; body.replaceChildren(viewLock()); return; }
       var full = !!MENU_VIEWS[S.view];                                  // menu and its screens: a full-screen list, no header
       W.classList.remove('is-locked'); W.classList.toggle('is-menu', full); top.hidden = full; if (!top.firstChild) buildTop();
       navEl.hidden = false; updNav();
       updTop();
       var fn = VIEWS[S.view] || viewHome; body.replaceChildren(fn());
+      if (TXB) txbDraw(false);
     }
     W.addEventListener('keydown', function (e) {
       if (e.key !== 'Escape') return;
@@ -870,7 +933,7 @@
     });
 
     // ---------- bottom navigation ----------
-    var NAV_OF = { home: 'home', swap: 'home', send: 'home', receive: 'home', buy: 'home', bridge: 'home', chat: 'chat', agents: 'agents', agent: 'agents', newagent: 'agents', inbox: 'agents', plans: 'agents', activity: 'activity', bridgestatus: 'activity' };
+    var NAV_OF = { hub: 'home', home: 'home', token: 'home', swap: 'home', send: 'home', receive: 'home', buy: 'home', bridge: 'home', chat: 'chat', agents: 'agents', agent: 'agents', newagent: 'agents', inbox: 'agents', plans: 'agents', activity: 'activity', bridgestatus: 'activity', tx: 'activity' };
     var navBtns = {};
     (function buildNav() {
       var items = [['home', 'Home', 'home'], chatApi ? ['chat', 'AI', 'spark'] : null, ['agents', 'Agents', 'agent'], ['activity', 'Activity', 'clock']].filter(Boolean);
@@ -906,14 +969,14 @@
     function avatar(seed, size) { var hue = hash32(seed) % 360, el = h('span', { class: 'tw-coin is-s', 'aria-hidden': 'true' }); el.style.background = 'conic-gradient(from ' + (hash32(seed + 'a') % 360) + 'deg, hsl(' + hue + ' 10% 80%), hsl(' + ((hue + 120) % 360) + ' 12% 30%), hsl(' + hue + ' 10% 80%))'; if (size) { el.style.width = el.style.height = size + 'px'; } return el; }
     function updTop() {
       if (!T.acc || S.state.locked) return;
-      var w = curWallet(), key = w ? w.id + '|' + w.name + '|' + w.address : '-';
+      var w = curWallet(), key = (w ? w.id + '|' + w.name + '|' + w.address : '-') + '|' + (S.pass && S.pass.tier || '');
       if (T.key !== key) {                                               // ui6: the pill is rebuilt only on account change (images do not flicker)
         T.key = key;
-        T.acc.replaceChildren(avatar(w ? w.address : 'x'), h('span', { class: 'tw-cap-txt' }, [h('b', { text: w ? w.name : 'Account' }), h('small', { text: w ? short(w.address) : '…' })]),
+        T.acc.replaceChildren(passRing(avatar(w ? w.address : 'x')), h('span', { class: 'tw-cap-txt' }, [h('b', { text: w ? w.name : 'Account' }), h('small', { text: w ? short(w.address) : '…' })]),
           h('span', { class: 'tw-cap-nets', 'data-tw': 'acc-nets' }, [evmStack(3), h('span', { class: 'tw-cap-sep', 'aria-hidden': 'true' }),
             h('span', { class: 'tw-stack' + (nxLive().length ? '' : ' is-soon'), 'data-tw': 'nonevm-stack', 'data-live': String(nxLive().length), title: NONEVM.map(function (e) { return e.name; }).join(', ') + (nxLive().length ? '' : ': soon') }, NONEVM.map(function (e) { return ecoIcon(e.id); }))]),
           icon('chev'));
-        T.acc.setAttribute('aria-label', 'Account: ' + (w ? w.name + ', ' + short(w.address) : 'loading') + '. EVM networks; ' + NONEVM.map(function (e) { return e.name; }).join(', ') + (nxLive().length ? '' : ' soon') + '. Open the account menu');
+        T.acc.setAttribute('aria-label', 'Account: ' + (w ? w.name + ', ' + short(w.address) : 'loading') + (S.pass && S.pass.tier ? '. Tide Pass ' + TIER_NAME[S.pass.tier] : '') + '. EVM networks; ' + NONEVM.map(function (e) { return e.name; }).join(', ') + (nxLive().length ? '' : ' soon') + '. Open the account menu');
       }
       var n = S.approvals.filter(function (x) { return x.status === 'pending'; }).length + tradePend();
       T.badge.hidden = !n; T.badge.textContent = String(n); if (n > (S.prevPend || 0)) ping(); S.prevPend = n;
@@ -1133,7 +1196,7 @@
           var pick = h('button', { type: 'button', class: 'tw-acc-pick', 'data-tw': 'acc-pick', 'data-id': w.id, 'aria-current': cur ? 'true' : null, 'aria-label': (cur ? 'Current account: ' : 'Switch to ') + w.name + ', ' + short(w.address),
             onclick: function () { if (cur) { ctx.close(); return; } Promise.resolve(api.setActiveWallet(w.id)).then(function (r) { if (r && r.ok) { ctx.close(); S.bal = null; S.acts = null; loadBal(); loadActs(); loadWallets(); toast('Switched to ' + w.name); } else toast(plainErr(r)); }); } },
             [avatar(w.address, 34), h('span', { class: 'tw-li-main' }, [h('b', { 'data-tw': 'acc-name', text: w.name }), h('small', { class: 'tw-mono', text: short(w.address) + (w.path ? ' · ' + w.path : '') })]),
-              w.totalUsd != null ? h('span', { class: 'tw-li-end' }, h('span', { class: 'tw-mono', text: usd(w.totalUsd) })) : null, cur ? h('span', { class: 'tw-check', 'aria-hidden': 'true', text: '✓' }) : null]);
+              w.totalUsd != null ? h('span', { class: 'tw-li-end' }, h('span', { class: 'tw-mono', 'data-tw': 'acc-total', text: usdM(w.totalUsd) })) : null, cur ? h('span', { class: 'tw-check', 'aria-hidden': 'true', text: '✓' }) : null]);
           var li = h('li', { class: 'tw-acc' + (cur ? ' is-cur' : ''), 'data-tw': 'account', 'data-id': w.id }, [pick]);
           if (typeof api.renameWallet === 'function') { var ed = ibtn('edit', 'Rename ' + w.name, function () { renameRow(li, w); }); ed.setAttribute('data-tw', 'acc-rename'); li.appendChild(ed); }
           return li;
@@ -1241,12 +1304,20 @@
     }
 
     // ---------- hold to confirm (with keyboard / one-tap bypass) ----------
-    function holdConfirm(label, busyLabel, directLabel, onConfirm) {
+    // v0.2.2: a large primary button that says what it does ("Swap now") with a small hint (hold 1 s / tap once); the tap-instead-of-hold
+    // option is a small switch row under it. After confirming: a progress line (the status bar at the bottom follows the transaction).
+    function holdConfirm(label, busyLabel, directLabel, onConfirm, o) {
+      o = o || {};
       var DUR = 900, t = null, busy = false, hid = uid('hint');
-      var lab = h('span', { class: 'tw-hold-label', text: label });
-      var b = h('button', { type: 'button', class: 'tw-hold', 'aria-describedby': hid, 'data-tw': 'hold' }, [h('span', { class: 'tw-hold-fill', 'aria-hidden': 'true' }), lab]);
-      var cb = h('input', { type: 'checkbox', 'data-tw': 'confirm-box' });
-      function mode() { var d = cb.checked; b.classList.toggle('is-direct', d); lab.textContent = busy ? busyLabel : d ? directLabel : label; }
+      var lab = h('span', { class: 'tw-hold-label', text: directLabel }), sub = h('small', { class: 'tw-hold-sub', 'aria-hidden': 'true', text: 'Hold 1 s' });
+      var b = h('button', { type: 'button', class: 'tw-hold', 'aria-describedby': hid, 'aria-label': label, 'data-tw': 'hold' }, [h('span', { class: 'tw-hold-fill', 'aria-hidden': 'true' }), h('span', { class: 'tw-hold-txt' }, [lab, sub])]);
+      var cb = h('input', { type: 'checkbox', role: 'switch', 'data-tw': 'confirm-box', 'aria-label': 'Tap once instead of holding' });
+      var prog = h('div', { class: 'tw-cf-prog', role: 'status', 'aria-live': 'polite', 'data-tw': 'cf-progress', hidden: true }, [h('i', { class: 'tw-txb-spin', 'aria-hidden': 'true' }), h('span', { text: o.progress || busyLabel })]);
+      function mode() {
+        var d = cb.checked; b.classList.toggle('is-direct', d);
+        lab.textContent = busy ? busyLabel : directLabel; sub.textContent = busy ? '' : d ? 'Tap once' : 'Hold 1 s';
+        b.setAttribute('aria-label', busy ? busyLabel : d ? directLabel : label); prog.hidden = !busy;
+      }
       cb.addEventListener('change', mode);
       function start() { if (busy || b.disabled || cb.checked) return; b.classList.add('is-holding'); clearTimeout(t); t = setTimeout(fire, reduced() ? 500 : DUR); }
       function stop() { clearTimeout(t); t = null; b.classList.remove('is-holding'); }
@@ -1262,7 +1333,8 @@
       b.addEventListener('keydown', function (e) { if ((e.key === ' ' || e.key === 'Enter') && !cb.checked) { e.preventDefault(); if (!e.repeat) start(); } });
       b.addEventListener('keyup', function (e) { if ((e.key === ' ' || e.key === 'Enter') && t) stop(); });
       b.addEventListener('contextmenu', function (e) { e.preventDefault(); });
-      return h('div', {}, [b, h('label', { class: 'tw-cbx' }, [cb, h('span', { text: 'I confirm. Let me tap once instead of holding.' })]), h('span', { class: 'tw-sr', id: hid, text: 'Press and hold for one second, or tick the box below and press once.' })]);
+      mode();
+      return h('div', { class: 'tw-cf-go' }, [b, prog, h('label', { class: 'tw-cbx tw-cf-switch' }, [h('span', { text: 'Tap once instead of holding' }), h('span', { class: 'tw-sw' }, [cb, h('i', { 'aria-hidden': 'true' })])]), h('span', { class: 'tw-sr', id: hid, text: 'Press and hold for one second, or turn on the switch below and press once.' })]);
     }
 
     // ---------- dangerous action confirmation: Enter confirms, Esc or the backdrop cancels ----------
@@ -1370,8 +1442,21 @@
 
     function viewHome() {
       var v = h('section', { class: 'tw-view', 'aria-label': 'Home' });
-      var numEl = h('span', { 'data-tw': 'total' }), eye = ibtn('eye', 'Hide balance', function () { S.hideBal = !S.hideBal; updBal(); });
+      var numEl = h('span', { 'data-tw': 'total' }), eye = ibtn('eye', 'Hide balance', function () { setHideBal(!S.hideBal); updBal(); if (panelUpd) panelUpd('bal'); say(S.hideBal ? 'Balances hidden' : 'Balances shown'); });
       var balLabel = h('span', { class: 'tw-k' });
+      // incoming funds arrive from outside the wallet: a manual refresh, plus a quiet refresh while Home is open and visible
+      var refreshing = false;
+      function refreshBal(manual) {
+        if (refreshing || S.state.locked) return;
+        refreshing = true; refBtn.classList.add('is-spin'); refBtn.setAttribute('aria-busy', 'true');
+        Promise.all([loadBal(), loadPrices()]).then(function () {
+          refreshing = false; refBtn.classList.remove('is-spin'); refBtn.removeAttribute('aria-busy');
+          if (manual) { if (S.balErr) toast(S.balErr); else { toast('Balances updated'); say('Balances updated'); } }
+        });
+      }
+      var refBtn = ibtn('refresh', 'Refresh balances', function () { refreshBal(true); }, 'is-sm tw-bal-ref');
+      refBtn.setAttribute('data-tw', 'bal-refresh');
+      every(function () { if (document.visibilityState === 'visible') refreshBal(false); }, 45000);
       var addrRow = h('div', { class: 'tw-addr' });
       var tide = h('button', { type: 'button', class: 'tw-tide', style: 'display:block;width:100%;border:0;background:none;padding:0;text-align:left', onclick: function () { go('agents'); } });
       var pfBox = h('div', { class: 'tw-pf', 'data-tw': 'pf-row' });
@@ -1389,8 +1474,8 @@
         eye.replaceChildren(icon(S.hideBal ? 'eyeoff' : 'eye')); eye.setAttribute('aria-label', S.hideBal ? 'Show balance' : 'Hide balance'); eye.setAttribute('aria-pressed', S.hideBal ? 'true' : 'false');
         rc(addrRow, h('span', { text: (w ? w.name + ' · ' + short(w.address) : '') }), w ? copyBtn(w.address, 'Address') : null);
         var ag = (S.agents || []).filter(function (a) { return !a.killed; }), sp = ag.reduce(function (s, a) { return s + a.spentToday; }, 0), ln = ag.reduce(function (s, a) { return s + a.dailyLine; }, 0);
-        tide.replaceChildren(gauge(sp, ln || 1, null, 'All agents: '), h('div', { class: 'tw-gauge-cap' }, [h('span', {}, ['agents today ', h('b', { text: usd(sp) })]), h('span', { text: 'tide line ' + usd(ln) })]));
-        tide.setAttribute('aria-label', 'Agents today: ' + usd(sp) + ' of ' + usd(ln) + '. Open agents');
+        tide.replaceChildren(gauge(sp, ln || 1, null, 'All agents: '), h('div', { class: 'tw-gauge-cap' }, [h('span', {}, ['agents today ', h('b', { 'data-tw': 'tide-spent', text: usdM(sp) })]), h('span', { 'data-tw': 'tide-line', text: 'tide line ' + usdM(ln) })]));
+        tide.setAttribute('aria-label', S.hideBal ? 'Agents today: hidden. Open agents' : 'Agents today: ' + usd(sp) + ' of ' + usd(ln) + '. Open agents');
       }
       var acts = h('div', { class: 'tw-acts' }, [
         REALMODE ? null : actBtn('buy', 'Buy', function () { go('buy'); }), actBtn('swap', 'Swap', function () { go('swap'); }, !REALMODE), REALMODE ? null : actBtn('bridge', 'Bridge', function () { go('bridge'); }),
@@ -1423,7 +1508,7 @@
           end]));
       }
       updSess();
-      add(v, [bannerBox, sessBox, h('div', { class: 'tw-bal' }, [h('div', { class: 'tw-bal-top' }, [balLabel, h('span', { style: 'flex:1' }), demoChip()]), h('div', { class: 'tw-bal-num' }, [numEl, eye]), pfBox, addrRow, tide]), acts, h('h2', { class: 'tw-k tw-home-cap', text: 'Tokens' }), tokP.el]);
+      add(v, [bannerBox, sessBox, h('div', { class: 'tw-bal' }, [h('div', { class: 'tw-bal-top' }, [balLabel, refBtn, h('span', { style: 'flex:1' }), demoChip()]), h('div', { class: 'tw-bal-num' }, [numEl, eye]), pfBox, addrRow, tide]), acts, h('h2', { class: 'tw-k tw-home-cap', text: 'Tokens' }), tokP.el]);
       updBal();
       every(loadPrices, 60000);
       S.onData = function (k) { updBal(); if (k === 'state') { updBanner(); updSess(); } if (panelUpd) panelUpd(k); };
@@ -1463,12 +1548,12 @@
         rows.forEach(function (r) { (by[r.chain] = by[r.chain] || []).push(r); });
         chains.forEach(function (c) {
           var g = by[c.id]; if (!g) return; g.sort(function (a, b) { return (b.usd == null ? -1 : b.usd) - (a.usd == null ? -1 : a.usd) || b.balance - a.balance; });
-          out.appendChild(h('div', { class: 'tw-k tw-group', text: c.name + ' · ' + (S.hideBal ? '•••' : usd(g.reduce(function (s, a) { return s + (a.usd || 0); }, 0))) }));
+          out.appendChild(h('div', { class: 'tw-k tw-group', 'data-tw': 'group-total', text: c.name + ' · ' + (S.hideBal ? '$' + MASK : usd(g.reduce(function (s, a) { return s + (a.usd || 0); }, 0))) }));
           var ul = h('ul', { class: 'tw-list' });
           g.forEach(function (r) {
-            ul.appendChild(h('li', {}, h('button', { type: 'button', class: 'tw-li', 'data-tw': 'token', 'data-chain': r.chain, 'data-sym': r.symbol, 'aria-label': r.symbol + ' on ' + c.name + ': ' + amt(r.balance) + ', ' + (r.usd == null ? 'no price' : usd(r.usd)) + (REALMODE ? '. Send' : '. Swap'), onclick: function () { if (REALMODE) go('send', { chain: r.chain, asset: r.symbol }); else go('swap', { chain: r.chain, from: r.symbol }); } }, [
+            ul.appendChild(h('li', {}, h('button', { type: 'button', class: 'tw-li', 'data-tw': 'token', 'data-chain': r.chain, 'data-sym': r.symbol, 'aria-label': r.symbol + ' on ' + c.name + ': ' + (S.hideBal ? 'balance hidden' : amt(r.balance) + ', ' + (r.usd == null ? 'no price' : usd(r.usd))) + '. Open token page', onclick: function () { openToken(r.chain, r.symbol); } }, [
               tcoin(r.symbol, r.chain), h('span', { class: 'tw-li-main' }, [h('b', { text: r.symbol }), h('small', { class: 'tw-tprice', 'data-tw': 'tok-price', title: r.pi ? priceSrc(r.pi) : (c.testnet === false ? 'No price for this coin' : 'No price for this test coin') }, r.pi ? [h('span', { class: 'tw-mono', text: usdP(r.pi.usd) }), r.pi.ch24 != null ? chgEl(null, r.pi.ch24) : null] : [h('span', { text: c.name + ' · no price' })])]),
-              h('span', { class: 'tw-li-end' }, [h('span', { class: 'tw-mono', 'data-tw': 'tok-bal', text: S.hideBal ? '•••' : amt(r.balance) }), h('small', { 'data-tw': 'tok-usd', text: S.hideBal ? '•••' : r.usd == null ? '—' : usd(r.usd) })])
+              h('span', { class: 'tw-li-end' }, [h('span', { class: 'tw-mono', 'data-tw': 'tok-bal', text: S.hideBal ? MASK : amt(r.balance) }), h('small', { 'data-tw': 'tok-usd', text: S.hideBal ? '$' + MASK : r.usd == null ? '—' : usd(r.usd) })])
             ])));
           });
           out.appendChild(ul);
@@ -1477,7 +1562,185 @@
         listBox.replaceChildren(out);
       }
       draw();
-      return { el: h('div', {}, [h('div', { class: 'tw-netbar' }, [netB]), h('div', { class: 'tw-tools' }, [h('label', { class: 'tw-search' }, [icon('search'), inp]), sw]), listBox]), upd: function (k) { if (k === 'chain') drawNet(); if (k === 'bal' || k === 'chain' || k === 'tokens' || k === 'prices') draw(); } };
+      var ad = hubAd();
+      return { el: h('div', {}, [h('div', { class: 'tw-netbar' }, [netB]), ad, h('div', { class: 'tw-tools' }, [h('label', { class: 'tw-search' }, [icon('search'), inp]), sw]), listBox]), upd: function (k) { if ((k === 'hub' || k === 'pass') && ad && ad._upd) ad._upd(); if (k === 'chain') drawNet(); if (k === 'bal' || k === 'chain' || k === 'tokens' || k === 'prices') draw(); } };
+    }
+
+    // ================= token page: price, chart, Receive / Swap / Send, balance, trust, details =================
+    // Opened from a Home coin row. The chart comes from api.getPriceChart (extension: DefiLlama /chart with the coin id only;
+    // landing mock: a sample curve); a backend without it hides the chart. Test networks: price if known, "No chart on test networks".
+    var TK_RANGES = ['1D', '1W', '1M', '3M', '1Y', 'All'];
+    function tokenUrl(chain, t) {
+      var c = chainObj(chain); if (!c || !c.explorer || !t || !t.address) return null;
+      var ex = String(c.explorer).replace(/\/+$/, ''), a = encodeURIComponent(t.address);
+      var u = c.family === 'tron' ? ex + '/#/token20/' + a : c.family === 'stellar' ? ex + '/asset/' + encodeURIComponent(t.symbol) + '-' + a : ex + '/token/' + a;
+      return /^https:\/\//.test(u) ? u : null;
+    }
+    function whenTxt(ts, range) {
+      var d = new Date(ts);
+      if (range === '1D') return hms(ts);
+      if (range === '1W' || range === '1M') return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + ', ' + hms(ts);
+      if (range === '3M') return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+      return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    }
+    function asOfTxt(ts) { return new Date(ts).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }); }
+    function pctTxt(p) { return (p > 0.004 ? '+' : p < -0.004 ? '−' : '') + nf(2, 2).format(Math.abs(p)) + '%'; }
+    // swap availability on a network: 'ok' | 'nx' (non-EVM: soon) | 'nodex' (EVM without a checked swap contract)
+    function swapState(chain) { var c = chainObj(chain); return isNx(chain) ? 'nx' : c && c.swap === false ? 'nodex' : 'ok'; }
+    function openToken(chain, sym) { go('token', { chain: chain, sym: sym, homeScroll: S.view === 'home' ? body.scrollTop : 0 }); }
+    // the line chart: SVG path (scaled, non-scaling stroke) + HTML labels for min / max, scrub with pointer (mouse and touch)
+    function priceChart(pts, sym, range) {
+      var n = pts.length, lo = Infinity, hi = -Infinity, iLo = 0, iHi = 0, VW = 1000, VH = 300, PAD = 26;
+      pts.forEach(function (p, i) { if (p[1] < lo) { lo = p[1]; iLo = i; } if (p[1] > hi) { hi = p[1]; iHi = i; } });
+      var t0 = pts[0][0], t1 = pts[n - 1][0], spanT = t1 - t0 || 1, mid = (hi + lo) / 2, spanV = Math.max(hi - lo, mid * 0.01) || 1, base = mid - spanV / 2;   // tiny moves (stablecoins) stay flat: at least 1 % of the price tall
+      var tight = (hi - lo) / (hi || 1) < 0.01, fp = function (x) { return tight && x >= 0.1 ? '$' + nf(4, 4).format(x) : usdP(x); };
+      var X = function (i) { return (pts[i][0] - t0) / spanT * VW; }, Y = function (i) { return PAD + (1 - (pts[i][1] - base) / spanV) * (VH - 2 * PAD); };
+      var d = '', i; for (i = 0; i < n; i++) d += (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(i).toFixed(1);
+      var gid = uid('tkg'), svg = document.createElementNS(SVGNS, 'svg');
+      svg.setAttribute('viewBox', '0 0 ' + VW + ' ' + VH); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('class', 'tw-tk-svg'); svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('focusable', 'false');
+      var defs = document.createElementNS(SVGNS, 'defs'), lg = document.createElementNS(SVGNS, 'linearGradient');
+      lg.setAttribute('id', gid); lg.setAttribute('x1', '0'); lg.setAttribute('y1', '0'); lg.setAttribute('x2', '0'); lg.setAttribute('y2', '1');
+      [['0', '.22'], ['1', '0']].forEach(function (s) { var st = document.createElementNS(SVGNS, 'stop'); st.setAttribute('offset', s[0]); st.setAttribute('stop-color', 'currentColor'); st.setAttribute('stop-opacity', s[1]); lg.appendChild(st); });
+      defs.appendChild(lg); svg.appendChild(defs);
+      var area = document.createElementNS(SVGNS, 'path'); area.setAttribute('d', d + 'L' + VW + ' ' + VH + 'L0 ' + VH + 'Z'); area.setAttribute('fill', 'url(#' + gid + ')'); area.setAttribute('stroke', 'none'); svg.appendChild(area);
+      var line = document.createElementNS(SVGNS, 'path'); line.setAttribute('d', d); line.setAttribute('fill', 'none'); line.setAttribute('stroke', 'currentColor'); line.setAttribute('stroke-width', '2'); line.setAttribute('stroke-linejoin', 'round'); line.setAttribute('vector-effect', 'non-scaling-stroke'); line.setAttribute('class', 'tw-tk-line'); svg.appendChild(line);
+      function lab(idx, cls, tw) { var x = X(idx) / VW * 100; var e = h('span', { class: 'tw-tk-lab tw-mono ' + cls, 'data-tw': tw, text: fp(pts[idx][1]) }); e.style.left = x.toFixed(2) + '%'; e.style.transform = 'translateX(-' + x.toFixed(2) + '%)'; return e; }
+      var cur = h('i', { class: 'tw-tk-cur', 'aria-hidden': 'true', hidden: true }), dot = h('i', { class: 'tw-tk-dot', 'aria-hidden': 'true', hidden: true });
+      var tip = h('span', { class: 'tw-tk-tip', 'data-tw': 'tk-tip', 'aria-hidden': 'true', hidden: true }, [h('b', { class: 'tw-mono' }), h('small')]);
+      var summary = sym + ', ' + range + ': from ' + fp(pts[0][1]) + ' to ' + fp(pts[n - 1][1]) + ', low ' + fp(lo) + ', high ' + fp(hi);
+      var box = h('div', { class: 'tw-tk-chart', role: 'img', 'aria-label': summary, 'data-tw': 'tk-chart', 'data-points': String(n), 'data-dir': pts[n - 1][1] >= pts[0][1] ? 'up' : 'down' }, [svg, lab(iHi, 'is-hi', 'tk-hi'), lab(iLo, 'is-lo', 'tk-lo'), cur, dot, tip]);
+      function at(clientX) {
+        var r = box.getBoundingClientRect(); if (!r.width) return;
+        var f = Math.max(0, Math.min(1, (clientX - r.left) / r.width)), tt = t0 + f * spanT, k = 0, best = Infinity;
+        for (var j = 0; j < n; j++) { var dd = Math.abs(pts[j][0] - tt); if (dd < best) { best = dd; k = j; } }
+        var xp = X(k) / VW * 100, yp = Y(k) / VH * 100;
+        cur.style.left = dot.style.left = xp.toFixed(2) + '%'; dot.style.top = 'calc(18px + (100% - 36px) * ' + (yp / 100).toFixed(4) + ')';
+        tip.style.left = xp.toFixed(2) + '%'; tip.style.transform = 'translateX(-' + xp.toFixed(2) + '%)';
+        tip.firstChild.textContent = fp(pts[k][1]); tip.lastChild.textContent = whenTxt(pts[k][0], range);
+        cur.hidden = dot.hidden = tip.hidden = false; box.classList.add('is-scrub');
+      }
+      function off() { cur.hidden = dot.hidden = tip.hidden = true; box.classList.remove('is-scrub'); }
+      box.addEventListener('pointermove', function (e) { at(e.clientX); });
+      box.addEventListener('pointerdown', function (e) { at(e.clientX); });
+      box.addEventListener('pointerleave', off); box.addEventListener('pointercancel', off);
+      box.addEventListener('pointerup', function (e) { if (e.pointerType !== 'mouse') off(); });
+      return { el: box, lo: lo, hi: hi, first: pts[0][1], last: pts[n - 1][1], summary: summary, fp: fp };
+    }
+    function viewToken() {
+      var p = S.params || {}, chain = p.chain, sym = p.sym;
+      S.tokRet = { chain: chain, sym: sym, homeScroll: p.homeScroll || 0 };
+      var c = chainObj(chain), v = h('section', { class: 'tw-view tw-tk', 'aria-label': (sym || 'Token') + ' on ' + chainName(chain), 'data-tw': 'token-page', 'data-chain': chain, 'data-sym': sym });
+      if (!c || !sym) { add(v, [head('Token', ['home']), emptyBox('tk-missing', 'drop', 'Token not found', 'Go back and pick a coin from the list.', [])]); return v; }
+      var canChart = typeof api.getPriceChart === 'function', test = c.testnet === true;   // the landing mock has no testnet field: its networks are demo mainnets
+      S.tkRange = S.tkRange && TK_RANGES.indexOf(S.tkRange) >= 0 ? S.tkRange : '1D';
+      var tok = function () { return tokOf(chain, sym) || { symbol: sym, name: sym, native: sym === nativeOf(chain) }; };
+      // header: back, coin with the network badge, symbol, verified check, name · network
+      var hTitle = h('div', { class: 'tw-tk-title' }), hCoin = h('span', { class: 'tw-tk-hcoin' });
+      var hd = h('div', { class: 'tw-head tw-tk-head' }, [ibtn('back', 'Back', function () { back(); }), hCoin, hTitle, demoChip()]);
+      function drawHead() {
+        var t = tok(); hCoin.replaceChildren(tcoin(sym, chain, false, t.logo || null));
+        rc(hTitle, h('h2', { 'data-tw': 'tk-sym' }, [h('span', { text: sym }), t.verified === true ? h('i', { class: 'tw-tk-ver', 'data-tw': 'tk-verified', role: 'img', 'aria-label': 'Verified: on the checked token list', title: 'On Tide Wallet\'s checked token list' }, icon('check')) : null]),
+          h('small', { 'data-tw': 'tk-name', text: (t.name && t.name !== sym && t.name !== chainName(chain) ? t.name + ' · ' : '') + chainName(chain) }));
+      }
+      // price block: big USD price, 24 h change and "as of"
+      var priceEl = h('div', { class: 'tw-tk-price', 'data-tw': 'tk-price' }), chgRow = h('div', { class: 'tw-tk-chgrow', 'data-tw': 'tk-chg' });
+      function drawPrice() {
+        var pi = priceInfo(chain, sym);
+        priceEl.textContent = pi ? usdP(pi.usd) : '—';
+        priceEl.setAttribute('title', pi ? priceSrc(pi) : 'No price for this coin');
+        var at = pi && pi.at ? pi.at : S.at.prices || null;
+        rc(chgRow, pi && pi.ch24 != null ? chgEl(null, pi.ch24, 'tk-ch24') : h('span', { class: 'tw-chg is-flat', 'data-tw': 'tk-ch24', 'data-dir': 'none', text: pi ? '24h: no data' : test ? 'No price on this test network' : 'No price' }),
+          pi && pi.ch24 != null ? h('span', { class: 'tw-k', text: '24h' }) : null,
+          pi ? h('span', { class: 'tw-tk-asof', 'data-tw': 'tk-asof', text: '· ' + [at ? 'as of ' + asOfTxt(at) : null, pi.stale ? 'stale' : null, pi.src === 'demo' || pi.src === 'ref' ? 'sample price' : null].filter(Boolean).join(' · ') }) : null);
+      }
+      // chart + range tabs
+      var chartBox = h('div', { class: 'tw-tk-cbox', 'data-tw': 'tk-chart-box', 'aria-live': 'polite' }), mkt = h('div'), seq = 0, chartR = null;
+      var tabs = h('div', { class: 'tw-tk-tabs', role: 'group', 'aria-label': 'Chart range', 'data-tw': 'tk-ranges' });
+      function drawTabs() {
+        tabs.replaceChildren.apply(tabs, TK_RANGES.map(function (r) {
+          return h('button', { type: 'button', class: 'tw-tk-tab', 'data-tw': 'tk-range', 'data-range': r, 'aria-pressed': S.tkRange === r ? 'true' : 'false', disabled: test || null, onclick: function () { if (S.tkRange === r) return; S.tkRange = r; drawTabs(); loadChart(); } }, r);
+        }));
+      }
+      function chartMsg(tw, title, text) { chartR = null; chartBox.replaceChildren(h('div', { class: 'tw-tk-cmsg', 'data-tw': tw }, [icon(tw === 'tk-chart-test' ? 'drop' : 'info'), h('b', { text: title }), text ? h('small', { text: text }) : null])); drawMkt(); }
+      function loadChart() {
+        if (!canChart) return;
+        if (test) { chartMsg('tk-chart-test', 'No chart on test networks', 'Test coins have no market. The price above is a test or sample price.'); return; }
+        var my = ++seq, range = S.tkRange;
+        chartBox.replaceChildren(h('div', { class: 'tw-tk-cskel', 'data-tw': 'tk-chart-loading', 'aria-busy': 'true', 'aria-label': 'Loading chart' }));
+        Promise.resolve(api.getPriceChart({ chain: chain, symbol: sym, range: range })).then(function (r) {
+          if (dead || my !== seq || S.view !== 'token') return;
+          if (!r || r.ok === false || !Array.isArray(r.points) || r.points.length < 2) {
+            tabs.hidden = !!(r && r.code === 'NO_CHART');
+            chartMsg('tk-chart-na', 'Chart unavailable', r && r.code === 'NO_CHART' ? 'No price history for ' + sym + ' on ' + chainName(chain) + '.' : 'The price service did not answer. Try another range or come back later.');
+            return;
+          }
+          var pts = r.points.filter(function (x) { return Array.isArray(x) && isFinite(x[0]) && isFinite(x[1]) && x[1] > 0; });
+          if (pts.length < 2) { chartMsg('tk-chart-na', 'Chart unavailable', 'Not enough price points for this range.'); return; }
+          chartR = priceChart(pts, sym, range); chartR.src = r.source; chartR.stale = !!r.stale; chartR.at = r.at; chartR.range = range;
+          chartBox.replaceChildren(chartR.el); drawMkt();
+        }, function () { if (!dead && my === seq) chartMsg('tk-chart-na', 'Chart unavailable', 'The price service did not answer.'); });
+      }
+      // action row: Receive, Swap, Send (Swap off where swaps are not available, with the same words as the swap screen)
+      var ss = swapState(chain), acts = h('div', { class: 'tw-acts is-three tw-tk-acts', 'data-tw': 'tk-acts' }), actNote = null;
+      function tAct(ic, label, fn, main, off, tw) { var b = h('button', { type: 'button', class: 'tw-act' + (main ? ' is-main' : ''), 'data-tw': tw, onclick: off ? null : fn, disabled: off || null, 'aria-disabled': off ? 'true' : null }, [h('i', {}, icon(ic)), h('span', { text: label })]); return b; }
+      function doSwap() {
+        var held = balOf(chain, sym) > 0, alt = sym === 'USDC' ? nativeOf(chain) : tokOf(chain, 'USDC') ? 'USDC' : nativeOf(chain);
+        if (held || alt === sym) go('swap', { chain: chain, from: sym, backTo: ['token'] }); else go('swap', { chain: chain, from: alt, to: sym, backTo: ['token'] });
+      }
+      add(acts, [tAct('recv', 'Receive', function () { go('receive', { net: isNx(chain) ? chain : 'evm', backTo: ['token'] }); }, false, false, 'tk-receive'),
+        tAct('swap', 'Swap', doSwap, true, ss !== 'ok', 'tk-swap'),
+        tAct('send', 'Send', function () { go('send', { chain: chain, asset: sym, backTo: ['token'] }); }, false, false, 'tk-send')]);
+      if (ss !== 'ok') { actNote = h('p', { class: 'tw-tk-note', 'data-tw': 'tk-swap-note', text: ss === 'nx' ? 'Swaps on ' + chainName(chain) + ' — soon. Sending and receiving work now.' : 'No swaps on this network yet: the wallet has no checked swap contract on ' + chainName(chain) + '.' }); acts.querySelector('[data-tw=tk-swap]').setAttribute('aria-describedby', actNote.id = uid('tkn')); }
+      // your balance
+      var balBox = h('div');
+      function drawBal() {
+        var t = tok(), b = balOf(chain, sym), pi = priceInfo(chain, sym), u = pi ? b * pi.usd : null;
+        rc(balBox, h('h3', { class: 'tw-k tw-tk-h', text: 'Your balance' }), h('div', { class: 'tw-tk-card tw-tk-bal', 'data-tw': 'tk-balance' }, [tcoin(sym, chain, false, t.logo || null),
+          h('span', { class: 'tw-li-main' }, [h('b', { text: t.name || sym }), h('small', { class: 'tw-tprice' }, pi && pi.ch24 != null ? [chgEl(null, pi.ch24)] : [h('span', { text: chainName(chain) })])]),
+          h('span', { class: 'tw-li-end' }, [h('span', { class: 'tw-mono', 'data-tw': 'tk-bal-usd', text: S.hideBal ? '$' + MASK : u == null ? '—' : usd(u) }), h('small', { 'data-tw': 'tk-bal-amt', text: (S.hideBal ? MASK : amt(b)) + ' ' + sym })])]));
+      }
+      // security and trust: only what the wallet knows
+      var trustBox = h('div');
+      function drawTrust() {
+        var t = tok(), line, sub, cls;
+        if (t.native) { line = 'Native coin of ' + chainName(chain); sub = 'Pays the network fees on ' + chainName(chain) + '.'; cls = 'is-native'; }
+        else if (t.verified === true) { line = 'Verified · on Tide Wallet’s checked token list'; sub = isNx(chain) ? 'Address pinned from the issuer’s official list.' : 'Contract address checked by the wallet’s tools.'; cls = 'is-ok'; }
+        else { line = REALMODE ? 'Sample token added by the demo' : 'Sample token (demo)'; sub = 'Not on the checked token list.'; cls = 'is-plain'; }
+        rc(trustBox, h('h3', { class: 'tw-k tw-tk-h', text: 'Security and trust' }), h('div', { class: 'tw-tk-card tw-tk-trust ' + cls, 'data-tw': 'tk-trust' }, [h('i', { 'aria-hidden': 'true' }, icon(t.native ? 'layers' : t.verified === true ? 'check' : 'info')), h('span', { class: 'tw-li-main' }, [h('b', { text: line }), h('small', { text: sub })])]));
+      }
+      // token details
+      var detBox = h('div');
+      function trow(k, val, tw) { return h('div', { class: 'tw-txd-row', 'data-tw': tw || null }, [h('span', { class: 'tw-txd-k', text: k }), h('span', { class: 'tw-txd-v' }, val)]); }
+      function drawDet() {
+        var t = tok(), rows = [trow('Network', h('span', { class: 'tw-txd-net' }, [chainCoin(chain, 'xs'), h('span', { text: chainName(chain) })]), 'tk-network')];
+        if (!t.native && t.address) {
+          var ex = tokenUrl(chain, t);
+          rows.push(trow(c.family === 'stellar' ? 'Issuer' : c.family === 'solana' ? 'Mint address' : 'Contract', h('span', { class: 'tw-txd-addr' }, [h('span', { class: 'tw-mono', title: t.address, text: short(t.address) }), copyBtn(t.address, 'Contract address'),
+            ex ? h('a', { class: 'tw-ibtn', href: ex, target: '_blank', rel: 'noopener noreferrer', 'aria-label': 'View ' + sym + ' on the block explorer', title: 'View on explorer', 'data-tw': 'tk-explorer' }, icon('ext')) : null]), 'tk-contract'));
+        } else if (t.native) rows.push(trow('Type', h('span', { text: 'Native coin' }), 'tk-type'));
+        if (isFinite(t.decimals) && t.decimals != null) rows.push(trow('Decimals', h('span', { class: 'tw-mono', text: String(t.decimals) }), 'tk-decimals'));
+        rc(detBox, h('h3', { class: 'tw-k tw-tk-h', text: 'Token details' }), h('div', { class: 'tw-txd-list', 'data-tw': 'tk-details' }, rows));
+      }
+      // market details: computed from the fetched history only (no market cap, no volume: the price service does not give them)
+      function drawMkt() {
+        var pi = priceInfo(chain, sym), rows = [], R = chartR;
+        if (R) {
+          var ch = (R.last / R.first - 1) * 100;
+          rows.push(trow('High (' + R.range + ')', h('span', { class: 'tw-mono', text: R.fp(R.hi) }), 'tk-mkt-hi'));
+          rows.push(trow('Low (' + R.range + ')', h('span', { class: 'tw-mono', text: R.fp(R.lo) }), 'tk-mkt-lo'));
+          rows.push(trow('Change (' + R.range + ')', h('span', { class: 'tw-chg is-' + (ch > 0.004 ? 'up' : ch < -0.004 ? 'down' : 'flat'), 'data-tw': 'tk-mkt-chg', text: pctTxt(ch) }), 'tk-mkt-change'));
+        }
+        if (pi && pi.ch24 != null && !R) rows.push(trow('Change (24h)', h('span', { class: 'tw-mono', text: pctTxt(pi.ch24) }), 'tk-mkt-24h'));
+        var src = R ? (R.src === 'DefiLlama' ? 'DefiLlama' + (R.at ? ' · ' + agoTxt(R.at) : '') + (R.stale ? ' · stale' : '') : 'sample data (demo)') : pi ? priceSrc(pi).replace(/^price: /, '') : 'no price';
+        rows.push(trow('Source', h('span', { class: 'tw-txd-note', text: src }), 'tk-mkt-src'));
+        rc(mkt, h('h3', { class: 'tw-k tw-tk-h', text: 'Market details' }), h('div', { class: 'tw-txd-list', 'data-tw': 'tk-market' }, rows));
+      }
+      drawHead(); drawPrice(); drawTabs(); drawBal(); drawTrust(); drawDet(); drawMkt();
+      add(v, [hd, h('div', { class: 'tw-tk-top' }, [priceEl, chgRow]), canChart ? chartBox : null, canChart && !test ? tabs : null, acts, actNote, balBox, trustBox, detBox, mkt]);
+      loadChart();
+      every(loadPrices, 60000);
+      S.onData = function (k) { if (k === 'tokens') { drawHead(); drawTrust(); drawDet(); drawBal(); } if (k === 'prices') { drawPrice(); drawBal(); drawMkt(); } if (k === 'bal') drawBal(); };
+      return v;
     }
 
     function switchEl(label, on, fn, extra) {
@@ -1684,7 +1947,8 @@
         if (S.actErr && !S.acts) { box.replaceChildren(errBox(S.actErr, function () { S.actErr = null; draw(); loadActs(); })); return; }
         if (!S.acts) { box.replaceChildren(skel(4)); return; }
         if (!S.acts.length && !(canChainHist() && isNx(F.net))) {
-          rc(box, REALMODE ? emptyBox('empty-history', 'clock', 'No history yet', 'Sends, swaps and agent payments of this account show up here.', [canFaucet() ? ['Get test ETH', function () { faucetSheet(null); }, true, 'get-test-eth'] : null, ['Receive', function () { go('receive'); }, !canFaucet(), 'empty-receive']])
+          // Receive is the main next step; "Get test ETH" only while the account holds nothing on a mainnet (a funded mainnet wallet does not need a faucet)
+          rc(box, REALMODE ? emptyBox('empty-history', 'clock', 'No history yet', 'Sends, swaps, agent payments and incoming coins of this account show up here.', [['Receive', function () { go('receive'); }, true, 'empty-receive'], canFaucet() && !hasMainFunds() ? ['Get test ETH', function () { faucetSheet(null); }, false, 'get-test-eth'] : null])
             : empty('Nothing here yet. Try a swap.', 'Swap', function () { go('swap'); }), chainHistEntry());
           return;
         }
@@ -1693,26 +1957,157 @@
         var out = h('div', { 'data-tw': 'hist-list' }), last = null, ul = null;
         list.forEach(function (x) {
           var d = dayLabel(x.ts); if (d !== last) { last = d; out.appendChild(h('div', { class: 'tw-k tw-group', text: d })); ul = h('ul', { class: 'tw-list' }); out.appendChild(ul); }
-          var open = !!S.open[x.id], fid = uid('ad');
-          var fold = h('div', { class: 'tw-fold tw-act-detail' + (open ? ' is-open' : ''), id: fid }, h('div', {}, [h('dl', { class: 'tw-dl' }, [
-            h('dt', { text: 'Detail' }), h('dd', { text: x.detail || '' }),
-            x.chain ? h('dt', { text: 'Network' }) : null, x.chain ? h('dd', { text: chainName(x.chain) }) : null,
-            x.usd ? h('dt', { text: 'Value' }) : null, x.usd ? h('dd', { text: usd(x.usd) + (REALMODE ? '' : ' (demo)') }) : null,
-            h('dt', { text: 'Status' }), h('dd', { text: x.status }),
-            x.hash ? h('dt', { text: 'Hash' }) : null, x.hash ? h('dd', {}, [h('span', { text: short(x.hash) + ' ' }), copyBtn(x.hash, 'Hash')]) : null
-          ]), whyBtn(x)]));
-          var row = h('button', { type: 'button', class: 'tw-act-row' + (S.fresh[x.id] ? ' is-new' : ''), 'aria-expanded': open ? 'true' : 'false', 'aria-controls': fid, 'data-tw': 'act-row', 'data-type': actType(x), 'data-chain': x.chain || '', onclick: function () { S.open[x.id] = !S.open[x.id]; row.setAttribute('aria-expanded', S.open[x.id] ? 'true' : 'false'); fold.classList.toggle('is-open', !!S.open[x.id]); } }, [
+          // a row opens the transaction detail screen (status, date, account, network, recipient, hash, fee, explorer, "again")
+          var row = h('button', { type: 'button', class: 'tw-act-row' + (S.fresh[x.id] ? ' is-new' : ''), 'aria-label': x.title + ', ' + stTxt(x.status) + ', ' + hms(x.ts) + '. Open details', 'data-tw': 'act-row', 'data-id': x.id, 'data-type': actType(x), 'data-chain': x.chain || '', onclick: function () { go('tx', { id: x.id, backTo: ['activity'] }); } }, [
             h('span', { class: 'tw-shape is-' + x.status, 'aria-hidden': 'true' }, icon(x.swap ? 'swap' : (kindIcon[x.kind] || 'agent'))),
             x.chain && (x.asset || x.from) ? tcoin(x.asset || x.from, x.chain, true) : null,
             h('span', { class: 'tw-li-main' }, [h('b', { text: x.title }), h('small', {}, [h('span', { class: 'tw-stxt' + (x.status === 'refused' ? ' is-refused' : ''), text: x.status }), ' · ' + hms(x.ts)])]),
-            h('span', { class: 'tw-li-end' }, [h('span', { class: 'tw-mono', text: x.usd ? usd(x.usd) : '' })]), (function () { var s = icon('chev'); s.setAttribute('class', 'tw-chev'); return s; })()
+            h('span', { class: 'tw-li-end' }, [h('span', { class: 'tw-mono', text: x.usd ? usd(x.usd) : '' })]), (function () { var s = icon('right'); s.setAttribute('class', 'tw-chev'); return s; })()
           ]);
-          ul.appendChild(h('li', { class: 'tw-act-li' }, [row, fold]));
+          ul.appendChild(h('li', { class: 'tw-act-li' }, row));
         });
-        box.replaceChildren(bar, out, chainHist());
+        rc(box, bar, out, chainHist());
       }
       draw();
       return { el: box, upd: function (k) { if (k === 'acts' || k === 'agents') draw(); } };
+    }
+
+    // ================= transactions: status bar above the bottom navigation + detail screen =================
+    function hasMainFunds() { return !!(S.bal && S.bal.assets && S.bal.assets.some(function (a) { return a.balance > 0 && !chainIsTest(a.chain); })); }
+    var ST_TXT = { pending: 'Pending', done: 'Confirmed', failed: 'Failed', unknown: 'Status unknown', refused: 'Refused', expired: 'Expired', cancelled: 'Cancelled' };
+    function stTxt(st) { return ST_TXT[st] || String(st || ''); }
+    function txKind(x) { return x.kind === 'receive' ? 'receive' : x.kind === 'bridge' ? 'bridge' : (x.kind === 'swap' || x.swap) && x.from && x.to ? 'swap' : x.kind === 'send' ? 'send' : x.agentId && x.hash ? 'agent' : 'other'; }
+    function explorerOf(chain, hash) {
+      var c = chainObj(chain); if (!c || !hash) return null;
+      var u = c.nonEvm ? (c.txUrl ? c.txUrl + encodeURIComponent(hash) : null) : (c.explorer ? String(c.explorer).replace(/\/+$/, '') + '/tx/' + hash : null);
+      return u && /^https:\/\//.test(u) ? u : null;
+    }
+    // ---- status bar: follows the wallet's own transactions through the Activity records (pending/unknown -> done/failed) ----
+    // several in flight: the latest one with a count; tap opens the detail screen; hides itself a few seconds after the outcome
+    var TXB = { list: [], hideT: 0 }, TXB_LIVE_MS = 600000;
+    var txbIc = h('span', { class: 'tw-txb-ic', 'aria-hidden': 'true' }), txbT = h('b', { 'data-tw': 'txbar-text' }), txbS = h('small', { 'data-tw': 'txbar-sub' });
+    var txbN = h('span', { class: 'tw-txb-n', 'data-tw': 'txbar-count', hidden: true });
+    var txBar = h('button', { type: 'button', class: 'tw-txbar', 'data-tw': 'txbar', hidden: true, onclick: function () {
+      var x = txbCur(); if (!x) return; go('tx', { id: x.id, backTo: [{ home: 1, activity: 1, agents: 1, chat: 1 }[S.view] ? S.view : 'activity'] });
+    } }, [txbIc, h('span', { class: 'tw-txb-txt' }, [txbT, txbS]), txbN]);
+    var txbLive = h('span', { class: 'tw-sr', 'aria-live': 'polite', 'data-tw': 'txbar-live' });
+    W.insertBefore(txBar, toastEl); W.appendChild(txbLive);                // over the bottom of the scroll area, just above the navigation row
+    function isLive(x) { return x.status === 'pending' || x.status === 'unknown'; }
+    function txbCopy(a) { var o = {}; for (var k in a) if (Object.prototype.hasOwnProperty.call(a, k)) o[k] = a[k]; return o; }
+    function txbTrack(a) {
+      if (!a || !a.id || !a.chain || !a.hash) return;
+      var k = txKind(a); if (k === 'other' || k === 'receive') return;
+      var i = -1; TXB.list.forEach(function (x, j) { if (x.id === a.id) i = j; });
+      if (i < 0) { if (!isLive(a) || Date.now() - (Number(a.ts) || 0) > TXB_LIVE_MS) return; TXB.list.push(txbCopy(a)); }
+      else { var was = TXB.list[i].status; TXB.list[i] = txbCopy(a); if (was === a.status) { txbDraw(false); return; } TXB.list[i].settledAt = isLive(a) ? 0 : Date.now(); }
+      if (TXB.list.length > 12) TXB.list.splice(0, TXB.list.length - 12);
+      txbDraw(true);
+    }
+    function txbSync(list) { (list || []).forEach(function (a) { var t = TXB.list.some(function (x) { return x.id === a.id; }); if (t || (isLive(a) && Date.now() - (Number(a.ts) || 0) < TXB_LIVE_MS)) txbTrack(a); }); }
+    function txbLiveList() { return TXB.list.filter(isLive); }
+    function txbCur() {
+      var live = txbLiveList(), pick = function (l) { return l.slice().sort(function (a, b) { return (b.settledAt || b.ts || 0) - (a.settledAt || a.ts || 0); })[0] || null; };
+      return live.length ? pick(live) : pick(TXB.list);
+    }
+    function txbText(x) {
+      var k = txKind(x), st = x.status, n = x.amount != null ? amt(x.amount) + ' ' : '', sym = x.asset || x.from || '';
+      if (st === 'unknown') return (k === 'swap' ? 'Swap' : k === 'agent' ? 'Agent payment' : 'Send') + ': status unknown';
+      if (k === 'send') return st === 'pending' ? 'Sending ' + n + sym + '…' : st === 'done' ? 'Sent ' + n + sym : 'Send failed';
+      if (k === 'swap') return st === 'pending' ? 'Swapping ' + n + x.from + ' → ' + x.to + '…' : st === 'done' ? 'Swapped ' + x.from + ' → ' + x.to : 'Swap failed';
+      if (k === 'bridge') return st === 'pending' ? 'Bridging ' + n + sym + '…' : st === 'done' ? 'Bridged ' + n + sym : 'Bridge failed';
+      return st === 'pending' ? 'Agent paying ' + n + (sym || 'USDC') + '…' : st === 'done' ? 'Agent payment confirmed' : 'Agent payment failed';
+    }
+    function txbDraw(changed) {
+      clearTimeout(TXB.hideT); TXB.hideT = 0;
+      var x = txbCur();
+      var live = txbLiveList(), onIt = x && S.view === 'tx' && S.params && S.params.id === x.id && live.length < 2;   // its own detail screen is open: no bar over it
+      if (!x || onIt) { txBar.hidden = true; W.classList.remove('has-txbar'); if (!x) return; }
+      else { txBar.hidden = false; W.classList.add('has-txbar'); }
+      var st = x.status;
+      txBar.setAttribute('data-status', st); txBar.setAttribute('data-id', x.id);
+      txbIc.replaceChildren(st === 'pending' ? h('i', { class: 'tw-txb-spin' }) : icon(st === 'done' ? 'check' : st === 'failed' ? 'close' : 'info'));
+      var t = txbText(x); txbT.textContent = t;
+      txbS.textContent = chainName(x.chain) + ' · ' + stTxt(st) + (live.length > 1 ? '' : ' · details');
+      txbN.hidden = live.length < 2; txbN.textContent = live.length > 1 ? live.length + ' pending' : '';
+      txBar.setAttribute('aria-label', t + ', ' + chainName(x.chain) + ', ' + stTxt(st) + (live.length > 1 ? ', ' + live.length + ' pending' : '') + '. Open details');
+      if (changed) { txbLive.textContent = ''; setTimeout(function () { txbLive.textContent = t + '. ' + stTxt(st) + '.'; }, 30); }
+      if (!isLive(x) || live.length < TXB.list.length) {                // settled ones leave after a few seconds; the bar hides when nothing is in flight
+        TXB.hideT = setTimeout(function () {
+          var cut = Date.now() - 3500; TXB.list = TXB.list.filter(function (y) { return isLive(y) || (y.settledAt || 0) > cut; });
+          if (dead) return; txbDraw(false);
+        }, st === 'unknown' ? 8000 : 4000);
+      }
+    }
+    function txbRemoveAll() { TXB.list = []; txbDraw(false); }
+    // ---- transaction detail screen (from the status bar and from any Activity row) ----
+    function txById(id) { return (S.acts || []).filter(function (x) { return x.id === id; })[0] || TXB.list.filter(function (x) { return x.id === id; })[0] || null; }
+    function txTitleOf(x) {
+      var k = txKind(x);
+      if (k === 'send') return 'Sent ' + (x.asset || '');
+      if (k === 'swap') return (x.agentId ? 'Agent swapped ' : 'Swapped ') + x.from + ' → ' + x.to;
+      if (k === 'receive') return 'Received ' + (x.asset || '');
+      if (k === 'bridge') return 'Bridge ' + (x.asset || '');
+      if (k === 'agent') return 'Agent payment';
+      return x.title || 'Activity';
+    }
+    function walletOf(id) { return (S.wallets || []).filter(function (w) { return w.id === id; })[0] || null; }
+    function viewTx() {
+      var p = S.params || {}, v = h('section', { class: 'tw-view tw-txd', 'aria-label': 'Transaction details', 'data-tw': 'tx-detail' });
+      function row(k, val, tw) { return h('div', { class: 'tw-txd-row', 'data-tw': tw || null }, [h('span', { class: 'tw-txd-k', text: k }), h('span', { class: 'tw-txd-v' }, val)]); }
+      function priceOn(chain, sym) { var pi = chain && sym ? priceInfo(chain, sym) : null; return pi ? pi.usd : 0; }
+      function big(label, sign, n, sym, chain, usdV, tw, approx) {
+        return h('div', { class: 'tw-txd-big', 'data-tw': tw }, [tcoin(sym, chain), h('div', { class: 'tw-txd-bigt' }, [h('span', { class: 'tw-k', text: label }),
+          h('b', { class: 'tw-mono' + (sign === '+' ? ' is-in' : ''), text: (approx ? '≈ ' : '') + sign + amt(n) + ' ' + sym }), (usdV = usdV || (Number(n) || 0) * priceOn(chain, sym)) ? h('small', { class: 'tw-mono', text: '≈ ' + usd(usdV) + (REALMODE ? '' : ' (demo)') }) : null])]);
+      }
+      function draw() {
+        var x = txById(p.id);
+        if (!x) { rc(v, head('Transaction', p.backTo), S.acts ? emptyBox('tx-missing', 'clock', 'Not in this account’s history', 'Switch to the account that made it, or open Activity.', [['Open Activity', function () { go('activity'); }, true, 'tx-open-activity']]) : skel(3)); return; }
+        var k = txKind(x), c = chainObj(x.chain), w = walletOf(x.walletId) || (x.agentId ? null : curWallet()), ag = x.agentId ? agentById(x.agentId) : null;
+        var price = function (sym) { return priceOn(x.chain, sym); };
+        var blocks = [];
+        if (k === 'send') blocks.push(big('You sent', '-', x.amount, x.asset, x.chain, x.usd, 'txd-sent'));
+        else if (k === 'swap') {
+          blocks.push(big(x.agentId ? (ag ? ag.name : 'Agent') + ' sent' : 'You sent', '-', x.amount, x.from, x.chain, x.usd, 'txd-sent'));
+          if (x.received != null) blocks.push(big(x.status === 'done' ? 'You received' : 'You receive', '+', x.received, x.to, x.chain, x.received * price(x.to), 'txd-received', true));
+        } else if (k === 'receive') blocks.push(big('You received', '+', x.amount, x.asset, x.chain, x.usd, 'txd-received'));
+        else if (k === 'agent' && x.amount != null) blocks.push(big((ag ? ag.name : 'Agent') + ' paid', '-', x.amount, x.asset || 'USDC', x.chain, x.usd, 'txd-sent'));
+        else if (k === 'bridge' && x.amount != null) blocks.push(big('You sent', '-', x.amount, x.asset || x.from, x.chain, x.usd, 'txd-sent'));
+        var st = h('span', { class: 'tw-txd-st is-' + (x.status || 'done'), 'data-tw': 'txd-status' }, [h('i', { 'aria-hidden': 'true' }), h('span', { text: stTxt(x.status) })]);
+        var rows = [row('Status', st)];
+        rows.push(row('Date', h('span', { text: new Date(x.ts).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) }), 'txd-date'));
+        var accAddr = k === 'receive' ? (x.toAddr || (w && w.address)) : (x.fromAddr || (w && w.address));
+        if (w || accAddr) rows.push(row('Account', h('span', {}, [h('span', { text: (w ? w.name : 'Account') + ' ' }), accAddr ? h('span', { class: 'tw-mono tw-muted', text: short(accAddr) }) : null]), 'txd-account'));
+        if (ag) rows.push(row('Agent', h('span', { text: ag.name }), 'txd-agent'));
+        if (x.chain) rows.push(row('Network', h('span', { class: 'tw-txd-net' }, [chainCoin(x.chain, 'xs'), h('span', { text: k === 'bridge' && x.toChain ? chainName(x.chain) + ' → ' + chainName(x.toChain) : chainName(x.chain) })]), 'txd-network'));
+        var toA = x.toAddr || (k === 'send' && x.to && x.to.length > 20 ? x.to : null);
+        if (toA && (k === 'send' || k === 'agent')) {
+          var ct = contactOf(x.chain, toA), own = (S.wallets || []).filter(function (o) { return String(addrOn(o, x.chain)).toLowerCase() === String(toA).toLowerCase(); })[0];
+          rows.push(row('To', h('span', { class: 'tw-txd-addr' }, [own || ct ? h('span', { text: (own ? own.name : ct.name) + ' ' }) : null, h('span', { class: 'tw-mono', title: toA, text: short(toA) }), copyBtn(toA, 'Address')]), 'txd-to'));
+        }
+        if (k === 'receive' && x.fromAddr) rows.push(row('From', h('span', { class: 'tw-txd-addr' }, [h('span', { class: 'tw-mono', title: x.fromAddr, text: short(x.fromAddr) }), copyBtn(x.fromAddr, 'Address')]), 'txd-from'));
+        rows.push(row('Transaction ID', x.hash ? h('span', { class: 'tw-txd-addr' }, [h('span', { class: 'tw-mono', title: x.hash, text: short(x.hash) + (REALMODE ? '' : ' (demo)') }), copyBtn(x.hash, 'Transaction ID')])
+          : h('span', { class: 'tw-muted', text: k === 'receive' ? 'Not known: seen as a balance change' : '—' }), 'txd-hash'));
+        var feeN = x.feeNative != null ? Number(x.feeNative) : x.feeEst != null ? Number(x.feeEst) : null, feeSym = x.feeSymbol || (c && c.symbol) || '', feeUsd = feeN != null ? feeN * price(feeSym) : 0;
+        if (k !== 'receive' && feeN != null && feeN > 0) rows.push(row('Network fee', h('span', { class: 'tw-mono', text: (x.feeNative != null ? '' : '≤ ') + feeAmt(feeN) + ' ' + feeSym + (feeUsd > 0 ? ' · ' + usdP(feeUsd) : '') + (x.feeNative != null ? '' : ' (estimate)') }), 'txd-fee'));
+        var tot = (Number(x.usd) || (k === 'receive' || k === 'send' ? (Number(x.amount) || 0) * price(x.asset) : 0)) + (k === 'send' || k === 'agent' ? feeUsd : 0);
+        if (tot > 0) rows.push(row('Total amount', h('span', { class: 'tw-mono', text: usd(tot) + (REALMODE ? '' : ' (demo)') }), 'txd-total'));
+        if (x.detail && k !== 'receive') rows.push(row('Details', h('span', { class: 'tw-txd-note', text: x.detail }), 'txd-detail'));
+        var ex = explorerOf(x.chain, x.hash);
+        var exB = ex ? h('a', { class: 'tw-btn is-wide', 'data-tw': 'tx-explorer', href: ex, target: '_blank', rel: 'noopener noreferrer' }, [h('span', { text: 'View on block explorer' }), icon('ext')]) : null;
+        var again = null;
+        if (k === 'send') again = btn('Send again', function () { go('send', { chain: x.chain, asset: x.asset, to: toA || undefined, amount: x.amount }); }, 'is-main is-wide');
+        else if (k === 'swap' && !x.agentId) again = btn('Swap again', function () { go('swap', { chain: x.chain, from: x.from, to: x.to, amount: x.amount }); }, 'is-main is-wide');
+        else if (k === 'receive') again = btn('Receive', function () { go('receive', { net: isNx(x.chain) ? x.chain : 'evm' }); }, 'is-main is-wide');
+        else if (ag) again = btn('Open agent', function () { go('agent', { id: ag.id }); }, 'is-main is-wide');
+        if (again) again.setAttribute('data-tw', 'tx-again');
+        rc(v, head(txTitleOf(x), p.backTo), blocks.length ? h('div', { class: 'tw-txd-blocks' }, blocks) : h('p', { class: 'tw-txd-title', text: x.title }),
+          h('div', { class: 'tw-txd-list', role: 'list' }, rows.map(function (r) { r.setAttribute('role', 'listitem'); return r; })), whyBtn(x),
+          h('div', { class: 'tw-txd-acts' }, [exB, again]));
+      }
+      draw();
+      S.onData = function (kd) { if (kd === 'acts' || kd === 'wallets' || kd === 'agents' || kd === 'prices') draw(); };
+      if (!S.acts) loadActs();
+      return v;
     }
 
     // ---------- amount box ----------
@@ -1722,10 +2117,62 @@
       var balEl = h('span', { class: 'tw-muted tw-mono', style: 'font-size:12px' });
       var maxB = o.onMax ? h('button', { type: 'button', class: 'tw-max', text: 'MAX', 'aria-label': 'Use maximum', onclick: o.onMax, 'data-tw': 'max' }) : null;
       var subEl = h('div', { class: 'tw-muted tw-mono', style: 'font-size:12px;min-height:17px' });
-      var el = h('div', { class: 'tw-box' }, [h('div', { class: 'tw-box-top' }, [h('span', { class: 'tw-k', text: o.title }), h('span', { style: 'display:inline-flex;gap:8px;align-items:center' }, [balEl, maxB])]), h('div', { class: 'tw-box-mid' }, [inp, pill]), subEl]);
+      // v0.2.2: "ETH ⇄ $" (o.unitKey: swap | send): type the amount in US dollars at the wallet price (DefiLlama / peg); no price = no toggle.
+      // What goes to the engine stays in coin units (val()); MAX, chat and QR amounts set the exact coin amount (setCoin) until the person types.
+      var U = { usd: false, exact: null, sym: null, chain: null, usdHint: null }, unitB = null, pre = null, altEl = subEl;
+      if (o.unitKey) {
+        try { U.usd = localStorage.getItem('tw.amtUnit.' + o.unitKey) === 'usd'; } catch (e) { /* storage off */ }
+        pre = h('span', { class: 'tw-amt-pre', 'aria-hidden': 'true', text: '$', hidden: true });
+        unitB = h('button', { type: 'button', class: 'tw-chip tw-unit', 'data-tw': (o.tw || 'amt') + '-unit', 'aria-pressed': 'false', hidden: true, onclick: function () { setUnit(!U.usd, true); inp.focus(); } });
+        altEl = h('span', { class: 'tw-amt-alt', 'data-tw': (o.tw || 'amt') + '-alt' });
+        subEl.className = 'tw-muted tw-mono tw-amt-sub'; subEl.style.cssText = ''; subEl.appendChild(altEl); subEl.appendChild(unitB);
+        inp.addEventListener('input', function () { U.exact = null; U.usdHint = null; showAlt(); });
+      }
+      function price() { return U.sym ? priceOf(U.chain, U.sym) : 0; }
+      function dec() { var t = tokOf(U.chain, U.sym), c = chainObj(U.chain); return t && Number.isInteger(t.decimals) ? t.decimals : U.sym === nativeOf(U.chain) ? (c && Number.isInteger(c.decimals) ? c.decimals : 18) : 8; }
+      function coinStr(c) { var d = Math.min(dec(), 8); return c > 0 ? String(+floorDec(c, d).toFixed(d)) : ''; }
+      function usdOn() { return !!(unitB && U.usd && price() > 0); }
+      function val() {
+        if (U.exact != null) return U.exact;
+        var n = num(inp.value); if (!usdOn() || !(n > 0)) return n;
+        return usdToCoin(n, price(), dec(), balOf(U.chain, U.sym));
+      }
+      function showAlt(usdKnown) {
+        if (usdKnown !== undefined) U.usdHint = usdKnown || null;
+        if (!unitB) { subEl.textContent = U.usdHint ? '≈ ' + usd(U.usdHint) : ''; return; }
+        var p = price(), c = val();
+        if (usdOn()) altEl.textContent = c > 0 ? '≈ ' + amt(c) + ' ' + U.sym : '';
+        else { var u = U.usdHint || (c > 0 && p > 0 ? c * p : 0); altEl.textContent = u > 0 ? '≈ ' + usdP(u) : ''; }
+      }
+      function drawUnit() {
+        if (!unitB) return; var p = price(), on = usdOn();
+        unitB.hidden = !(p > 0) || !!o.readonly; pre.hidden = !on;
+        unitB.textContent = on ? '$ ⇄ ' + U.sym : U.sym + ' ⇄ $'; unitB.setAttribute('aria-pressed', on ? 'true' : 'false');
+        unitB.setAttribute('aria-label', on ? 'Amount in US dollars. Switch to ' + U.sym : 'Amount in ' + U.sym + '. Switch to US dollars');
+        inp.setAttribute('aria-label', o.label + (on ? ' in US dollars' : ''));
+        inp.setAttribute('data-unit', on ? 'usd' : 'coin');
+        inp.placeholder = on ? '0.00' : '0';
+      }
+      // switching keeps the same coin amount: the field shows it in the other unit, the exact coin value stays until the person types
+      function setUnit(on, remember) {
+        if (!unitB) return; var c = val(), p = price();
+        U.usd = !!on; if (remember) { try { localStorage.setItem('tw.amtUnit.' + o.unitKey, U.usd ? 'usd' : 'coin'); } catch (e) { /* storage off */ } }
+        if (c > 0) { U.exact = c; inp.value = usdOn() ? coinToUsd(c, p).toFixed(2) : coinStr(c); }
+        drawUnit(); showAlt();
+        say(usdOn() ? 'Amount in US dollars' : 'Amount in ' + U.sym);
+      }
+      function setCoin(c) {
+        c = num(c); if (!(c > 0)) { U.exact = null; inp.value = ''; showAlt(); return; }
+        U.exact = c; inp.value = usdOn() ? coinToUsd(c, price()).toFixed(2) : String(c); showAlt();
+      }
+      var el = h('div', { class: 'tw-box' }, [h('div', { class: 'tw-box-top' }, [h('span', { class: 'tw-k', text: o.title }), h('span', { style: 'display:inline-flex;gap:8px;align-items:center' }, [balEl, maxB])]), h('div', { class: 'tw-box-mid' }, [pre, inp, pill]), subEl]);
       return {
-        el: el, inp: inp, sub: subEl,
-        set: function (sym, chain) { pill.replaceChildren(tcoin(sym, chain, true), h('span', { text: sym }), icon('chev')); pill.setAttribute('aria-label', o.title + ' token: ' + sym + '. Change token'); balEl.textContent = 'Balance ' + amt(balOf(chain, sym)); }
+        el: el, inp: inp, sub: altEl, val: val, setCoin: setCoin, setMax: function (c) { setCoin(floorDec(c, Math.min(dec(), 8))); }, showAlt: showAlt, unit: function () { if (!unitB) return; var c = val(), was = inp.getAttribute('data-unit'); drawUnit(); if (was !== inp.getAttribute('data-unit') && c > 0) { U.exact = c; inp.value = usdOn() ? coinToUsd(c, price()).toFixed(2) : coinStr(c); } showAlt(); }, isUsd: usdOn,
+        set: function (sym, chain) {
+          var ch = U.sym !== sym || U.chain !== chain, wasUsd = usdOn(); U.sym = sym; U.chain = chain;
+          pill.replaceChildren(tcoin(sym, chain, true), h('span', { text: sym }), icon('chev')); pill.setAttribute('aria-label', o.title + ' token: ' + sym + '. Change token'); balEl.textContent = 'Balance ' + amt(balOf(chain, sym));
+          if (unitB && ch) { U.exact = null; U.usdHint = null; if (wasUsd && !usdOn()) inp.value = ''; drawUnit(); showAlt(); }
+        }
       };
     }
     function maxFor(chain, sym, gasUsd, price) {
@@ -1761,10 +2208,10 @@
       var A = amountBox({ title: 'You pay', label: 'Amount to pay', tw: 'swap-amt', onPick: function () { pickToken(st.chain, st.from, function (s, ch) {
         if (ch && ch !== st.chain) { st.chain = ch; st.from = s; if (!tokOf(ch, st.to) || st.to === s) st.to = defTo(ch, s); if (netC) netC.sync(); drawQuick(); }
         else { if (s === st.to) st.to = st.from; st.from = s; }
-        sync(); requote(); }, null, drawQuick, { nets: 'free' }); }, onMax: function () { A.inp.value = String(+maxFor(st.chain, st.from, 3.3, priceOf(st.chain, st.from)).toFixed(6)); requote(); } });
+        sync(); requote(); }, null, drawQuick, { nets: 'free' }); }, onMax: function () { A.setMax(maxFor(st.chain, st.from, 3.3, priceOf(st.chain, st.from))); requote(); }, unitKey: 'swap' });
       var B = amountBox({ title: 'You receive', label: 'Amount you receive (estimate)', readonly: true, tw: 'swap-out', onPick: function () { pickToken(st.chain, st.to, function (s) { if (s === st.from) st.from = st.to; st.to = s; sync(); requote(); }, null, drawQuick, { nets: 'lock', from: st.from }); } });
       var netC = null;
-      var flip = h('button', { type: 'button', class: 'tw-flip', 'aria-label': 'Swap the two tokens', onclick: function () { var x = st.from; st.from = st.to; st.to = x; flip.classList.toggle('is-turn'); if (st.q) A.inp.value = String(+st.q.receive.toFixed(6)); sync(); requote(); } }, icon('flip'));
+      var flip = h('button', { type: 'button', class: 'tw-flip', 'aria-label': 'Swap the two tokens', onclick: function () { var x = st.from; st.from = st.to; st.to = x; flip.classList.toggle('is-turn'); var rcv = st.q ? +st.q.receive.toFixed(6) : 0; sync(); if (rcv > 0) A.setCoin(rcv); requote(); } }, icon('flip'));
       var qBox = h('div', { class: 'tw-quote', hidden: true });
       var mBox = h('div');
       // rate line: "1 ETH = X USDC", tap flips the direction; $ price of the base coin if known; the ring shows quote freshness
@@ -1824,8 +2271,8 @@
       A.inp.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !review.disabled) review.click(); });
       function sync() { A.set(st.from, st.chain); B.set(st.to, st.chain); slipChip.textContent = 'Slippage ' + (st.slip / 100) + '%'; slipChip.setAttribute('aria-label', 'Slippage ' + (st.slip / 100) + ' percent. Change'); }
       function requote(soft) {
-        clearTimeout(st.t); var n = num(A.inp.value); st.seq++;
-        if (!soft || !st.q) { st.q = null; B.inp.value = ''; B.sub.textContent = ''; A.sub.textContent = ''; qBox.hidden = true; rateRow.hidden = true; msgs(mBox, null); }
+        clearTimeout(st.t); var n = A.val(); st.seq++;
+        if (!soft || !st.q) { st.q = null; B.inp.value = ''; B.sub.textContent = ''; A.showAlt(null); qBox.hidden = true; rateRow.hidden = true; msgs(mBox, null); }
         if (soft && st.q && n > 0) {                                     // timer refresh: the old quote stays visible until the new one arrives
           var sq = st.seq; fresh.classList.add('is-busy');
           return Promise.resolve(api.swapQuote({ chain: st.chain, from: st.from, to: st.to, amount: n, slippageBps: st.slip })).then(function (q) {
@@ -1849,7 +2296,7 @@
       function showQuote(q) {
         var pF = priceInfo(q.chain, q.from), pT = priceInfo(q.chain, q.to), vIn = q.valueUsd || (pF ? q.amount * pF.usd : 0), vOut = q.receiveUsd || (pT ? q.receive * pT.usd : 0);
         B.inp.value = amt(q.receive); B.sub.textContent = (vOut ? '≈ ' + usd(vOut) + ' · ' : '') + 'at least ' + amt(q.receiveMin);
-        A.sub.textContent = vIn ? '≈ ' + usd(vIn) : '';
+        A.showAlt(vIn || null);
         var fid = uid('qf'), hb = h('button', { type: 'button', class: 'tw-quote-head', 'aria-expanded': st.open ? 'true' : 'false', 'aria-controls': fid, 'data-tw': 'quote-toggle' }, [
           h('span', { class: 'tw-k', text: 'Details' }), h('span', { class: 'tw-muted tw-mono', style: 'font-size:12px', text: REALMODE ? 'fee ≤ ' + feeAmt(q.fee.gasNative) + ' ' + q.fee.symbol : 'fee ' + usd(q.fee.totalUsd) }), (function () { var s = icon('chev'); s.setAttribute('class', 'tw-chev'); return s; })()]);
         var ttl = h('dd', { 'data-tw': 'ttl' });
@@ -1892,8 +2339,15 @@
         openSheet('Confirm swap', function (ctx) {
           var out = h('div', { 'data-tw': 'swap-confirm' });
           var msg = h('div');
-          add(out, [h('div', { class: 'tw-big', text: amt(q.amount) + ' ' + q.from }), h('div', { class: 'tw-sub', text: '↓ about ' + amt(q.receive) + ' ' + q.to + ' (at least ' + amt(q.receiveMin) + ')' }), mainnetNote(q.chain),
-            h('dl', { class: 'tw-dl', style: 'padding:14px 0 6px' }, [h('dt', { text: 'Network' }), h('dd', { text: chainName(q.chain) }), h('dt', { text: 'Fees' }), h('dd', { text: REALMODE ? 'pool ' + q.fee.poolPct + '% · network ≤ ' + feeAmt(q.fee.gasNative) + ' ' + q.fee.symbol : usd(q.fee.totalUsd) }), h('dt', { text: 'Price impact' }), h('dd', { text: q.priceImpactPct.toFixed(3) + '%' }), h('dt', { text: 'Route' }), h('dd', { text: REALMODE ? q.route[0].name : 'demo pools' }), REALMODE && q.needsApproval ? h('dt', { text: 'Steps' }) : null, REALMODE && q.needsApproval ? h('dd', { text: '2 transactions: approve, then swap' }) : null]),
+          // v0.2.2: "You pay" -> "You receive" cards with coin, network badge and USD; rate, fee in coin + USD, coloured price impact; the minimum in its own box
+          var pF = priceInfo(q.chain, q.from), pT = priceInfo(q.chain, q.to), vIn = q.valueUsd || (pF ? q.amount * pF.usd : 0), vOut = q.receiveUsd || (pT ? q.receive * pT.usd : 0);
+          add(out, [cfPair(cfTok('You pay', q.from, q.chain, q.amount, vIn, 'cf-pay'), cfTok('You receive · about', q.to, q.chain, q.receive, vOut, 'cf-recv')),
+            cfMin('You get at least ' + amt(q.receiveMin) + ' ' + q.to + ' or nothing is swapped', 'swap-min'), cfNet(q.chain),
+            cfRows([['Rate', '1 ' + q.from + ' = ' + amt(q.rate) + ' ' + q.to, 'cf-rate'], ['Network', chainName(q.chain), 'confirm-net'],
+              ['Network fee', REALMODE ? feeCoinUsd(q.chain, q.fee.symbol, q.fee.gasNative, true) : usdP(q.fee.gasUsd), 'confirm-fee'],
+              ['Pool fee', REALMODE ? q.fee.poolPct + '%' : usdP(q.fee.protocolUsd)], ['Price impact', impEl(q.priceImpactPct)],
+              ['Slippage', (q.slippageBps / 100) + '%'], ['Route', REALMODE ? q.route[0].name : 'demo pools'],
+              REALMODE && q.needsApproval ? ['Steps', '2 transactions: approve exactly ' + amt(q.amount) + ' ' + q.from + ', then swap'] : null]),
             msg,
             holdConfirm('Hold to swap', 'Swapping…', 'Swap now', function () {
               return api.swapExecute(q.id).then(function (r) {
@@ -1908,20 +2362,20 @@
                   msg.replaceChildren(h('div', { class: 'tw-err', role: 'alert', 'data-tw': 'exec-error' }, [h('span', { text: plainErr(r) }), (r && (r.code === 'QUOTE_EXPIRED' || r.code === 'SLIPPAGE')) ? btn('Get a new quote', function () { ctx.close(); requote(); }, 'is-small') : null]));
                 }
               });
-            }),
-            h('p', { class: 'tw-nfa', text: REALMODE ? 'You get at least the minimum or nothing is swapped. Not financial advice.' : 'Not financial advice. Sample prices, demo routes. Nothing is sent.' })]);
+            }, { progress: REALMODE ? 'Signing and sending. You can close this: the status bar at the bottom follows the swap.' : 'Swapping (demo, nothing is sent)…' }),
+            REALMODE ? null : h('p', { class: 'tw-nfa', text: 'Sample prices, demo routes. Nothing is sent.' })]);
           return out;
         }, { onClose: function () { if (!st.q || Date.now() > st.exp) requote(); } });
       }
       sync();
       drawQuick();
       var fromChat = p.fromChat ? h('div', { class: 'tw-warn', role: 'status', 'data-tw': 'from-chat', style: 'margin-bottom:10px' }, 'Filled in from the chat. Nothing is sent: check the quote and confirm it yourself.') : null;
-      if (p.amount != null && num(p.amount) > 0) { A.inp.value = String(p.amount); requote(); }
+      if (p.amount != null && num(p.amount) > 0) { A.setCoin(p.amount); requote(); }
       add(v, [head('Swap', null, ibtn('gear', 'Slippage settings', openSlip)), fromChat, quick,
         h('div', { class: 'tw-net', style: 'margin-bottom:10px' }, [netC = netChip('Network', function () { return st.chain; }, function (id) { st.chain = id; st.from = nativeOf(id); st.to = st.from === 'USDC' ? (REALMODE ? nativeOf(id) : 'WETH') : 'USDC'; sync(); requote(); drawQuick(); }), slipChip]),
         h('div', { class: 'tw-pair' }, [A.el, flip, B.el]), rateRow, qBox, mBox, h('div', { class: 'tw-gap' }), review,
-        h('p', { class: 'tw-nfa', text: REALMODE ? 'Not financial advice' : 'Not financial advice · sample prices · routes: demo' })]);
-      S.onData = function (k) { if (k === 'bal') sync(); if (k === 'tokens') drawQuick(); if (k === 'prices') drawRate(); };
+        REALMODE ? null : h('p', { class: 'tw-nfa', text: 'Sample prices · routes: demo' })]);
+      S.onData = function (k) { if (k === 'bal') sync(); if (k === 'tokens') drawQuick(); if (k === 'prices') { drawRate(); A.unit(); } };
       if (p.from) later(function () { A.inp.focus(); }, 0);
       return v;
     }
@@ -1987,8 +2441,9 @@
       function confirmBridge(q) {
         openSheet('Confirm bridge', function (ctx) {
           var msg = h('div');
-          return [h('div', { class: 'tw-big', text: amt(q.amount) + ' ' + q.from.symbol }), h('div', { class: 'tw-sub', text: q.from.chainName + ' → ' + q.to.chainName }),
-            h('dl', { class: 'tw-dl', style: 'padding:14px 0 6px' }, [h('dt', { text: 'Route' }), h('dd', { text: q.bridge + ' (demo)' }), h('dt', { text: 'You receive' }), h('dd', { text: amt(q.receive) + ' ' + q.to.symbol }), h('dt', { text: 'At least' }), h('dd', { text: amt(q.receiveMin) + ' ' + q.to.symbol }), h('dt', { text: 'Fees' }), h('dd', { text: usd(q.fee.totalUsd) }), h('dt', { text: 'Time' }), h('dd', { text: dur(q.durationSec) + ' (demo runs faster)' })]),
+          return [cfPair(cfTok('You send · ' + q.from.chainName, q.from.symbol, q.from.chain, q.amount, q.valueUsd, 'cf-pay'), cfTok('You receive · ' + q.to.chainName, q.to.symbol, q.to.chain, q.receive, q.receiveUsd || 0, 'cf-recv', true)),
+            cfMin('You get at least ' + amt(q.receiveMin) + ' ' + q.to.symbol + ' on ' + q.to.chainName, 'bridge-min'),
+            cfRows([['Route', q.bridge + ' (demo)'], ['Fees', usd(q.fee.totalUsd)], ['Time', dur(q.durationSec) + ' (demo runs faster)']]),
             msg,
             holdConfirm('Hold to bridge', 'Sending…', 'Bridge now', function () {
               return api.bridgeExecute(q.id).then(function (r) {
@@ -1996,7 +2451,7 @@
                 else msg.replaceChildren(h('div', { class: 'tw-err', role: 'alert', 'data-tw': 'exec-error' }, [h('span', { text: plainErr(r) }), r && r.code === 'QUOTE_EXPIRED' ? btn('Compare again', function () { ctx.close(); compare(); }, 'is-small') : null]));
               });
             }),
-            h('p', { class: 'tw-nfa', text: 'Demo bridge. Nothing leaves this page. Not financial advice.' })];
+            h('p', { class: 'tw-nfa', text: 'Demo bridge. Nothing leaves this page.' })];
         });
       }
       var fromChip = netChip('From', function () { return st.from; }, function (id) { st.from = id; if (st.to === id) { st.to = id === 'base' ? 'arbitrum' : 'base'; toChip.replaceWith(toChip = mkTo()); } sync(); compare(); });
@@ -2004,7 +2459,7 @@
       var toChip = mkTo();
       sync();
       add(v, [head('Bridge'), h('div', { class: 'tw-net', style: 'margin-bottom:10px' }, [fromChip, h('span', { 'aria-hidden': 'true', class: 'tw-muted', text: '→' }), toChip]), A.el, routes, mBox, h('div', { class: 'tw-gap' }), review,
-        h('p', { class: 'tw-nfa', text: 'Routes: demo. Compare what arrives, the fee and the time. Not financial advice.' })]);
+        h('p', { class: 'tw-nfa', text: 'Routes: demo. Compare what arrives, the fee and the time.' })]);
       S.onData = function (k) { if (k === 'bal' || k === 'tokens') sync(); };
       return v;
     }
@@ -2103,7 +2558,7 @@
       var to = h('input', { class: 'tw-in tw-mono', placeholder: '0x… recipient address', 'aria-label': 'Recipient address', autocomplete: 'off', spellcheck: 'false', 'data-tw': 'send-to' });
       var toHint = h('div', { class: 'tw-hint', role: 'status', 'aria-live': 'polite', 'data-tw': 'send-hint' });
       var quick = h('div', { class: 'tw-chips' });
-      var A = amountBox({ title: 'Amount', label: 'Amount to send', tw: 'send-amt', onPick: function () { pickToken(st.chain, st.asset, function (s, ch) { if (ch && ch !== st.chain) { st.chain = ch; st.ac = null; if (netC) netC.sync(); drawExtras(); } st.asset = s; sync(); checkAddr(); requote(); }, null, null, { nets: 'free' }); }, onMax: function () { A.inp.value = String(+maxFor(st.chain, st.asset, 2, priceOf(st.chain, st.asset)).toFixed(6)); requote(); } });
+      var A = amountBox({ title: 'Amount', label: 'Amount to send', tw: 'send-amt', onPick: function () { pickToken(st.chain, st.asset, function (s, ch) { if (ch && ch !== st.chain) { st.chain = ch; st.ac = null; if (netC) netC.sync(); drawExtras(); } st.asset = s; sync(); checkAddr(); requote(); }, null, null, { nets: 'free' }); }, onMax: function () { A.setMax(maxFor(st.chain, st.asset, 2, priceOf(st.chain, st.asset))); requote(); }, unitKey: 'send' });
       var mBox = h('div'), fee = h('div', { class: 'tw-muted tw-mono', 'data-tw': 'send-fee', style: 'font-size:12px;margin-top:8px;min-height:17px' }), notesBox = h('div', { class: 'tw-notes', 'data-tw': 'send-notes' });
       var review = h('button', { type: 'button', class: 'tw-btn is-main is-wide', disabled: true, 'data-tw': 'send-review', text: 'Enter an address', onclick: function () { if (st.q) confirmSend(st.q); } });
       // Bitcoin: fee speed (slow / normal / fast, sat/vB from mempool.space or Esplora)
@@ -2181,8 +2636,8 @@
       function noteEls(list) { return (list || []).map(function (n) { return h('div', { class: 'tw-note', role: 'note', 'data-tw': 'send-note', text: n }); }); }
       function memoArg() { var c = chainObj(st.chain), m = memoIn.value.trim(); return c && c.memo && m ? { type: memoType.value, value: m } : undefined; }
       function requote() {
-        clearTimeout(st.t); st.seq++; st.q = null; msgs(mBox, null); fee.textContent = ''; A.sub.textContent = ''; notesBox.replaceChildren();
-        var a = addrState(), n = num(A.inp.value), c = chainObj(st.chain);
+        clearTimeout(st.t); st.seq++; st.q = null; msgs(mBox, null); fee.textContent = ''; A.showAlt(null); notesBox.replaceChildren();
+        var a = addrState(), n = A.val(), c = chainObj(st.chain);
         if (!a.ok) { review.disabled = true; review.textContent = a.wait ? 'Checking…' : a.bad ? 'Fix the address' : 'Enter an address'; return; }
         if (!(n > 0)) { review.disabled = true; review.textContent = 'Enter an amount'; return; }
         review.disabled = true; review.textContent = 'Checking…'; var seq = st.seq;
@@ -2194,7 +2649,7 @@
             if (seq !== st.seq || dead) return;
             if (!q || q.ok === false) { msgs(mBox, { errors: [plainErr(q)] }); review.textContent = 'Cannot send yet'; return; }
             st.q = q; fee.textContent = feeText(q);
-            var vu = q.valueUsd || (priceOf(q.chain, q.asset) * q.amount); A.sub.textContent = vu ? '≈ ' + usd(vu) : '';
+            var vu = q.valueUsd || (priceOf(q.chain, q.asset) * q.amount); A.showAlt(vu || null);
             notesBox.replaceChildren.apply(notesBox, noteEls(q.notes)); if (q.fee && q.fee.rates) drawLevels();
             msgs(mBox, q); review.disabled = q.errors.length > 0; review.textContent = q.errors.length ? 'Cannot send yet' : 'Review send';
           });
@@ -2208,14 +2663,20 @@
           var feeDd = REALMODE && nx ? '≈ ' + feeAmt(f.gasNative) + ' ' + f.symbol + feeUsd(q, f.gasNative) + (f.maxNative != null && f.maxNative > f.gasNative + 1e-12 ? ' · up to ' + feeAmt(f.maxNative) + ' ' + f.symbol + feeUsd(q, f.maxNative) : '')
             : REALMODE && f.gasNative > 0 ? '≤ ' + feeAmt(f.gasNative) + ' ' + f.symbol : usd(f.gasUsd);
           var vu = q.valueUsd || (priceOf(q.chain, q.asset) * q.amount);
-          add(out, [h('div', { class: 'tw-big', text: amt(q.amount) + ' ' + q.asset }), h('div', { class: 'tw-sub', text: 'to ' + (own ? own.name + ' ' : ct ? ct.name + ' ' : '') + short(q.to) + (nx && vu ? ' · ≈ ' + usd(vu) : '') }),
-            mainnetNote(q.chain),
-            h('dl', { class: 'tw-dl', style: 'padding:14px 0 6px' }, [h('dt', { text: 'To' }), h('dd', { class: nx ? 'tw-mono tw-wrap' : null, text: q.to }),
-              nx && q.from ? h('dt', { text: 'From' }) : null, nx && q.from ? h('dd', { class: 'tw-mono', text: short(q.from) }) : null,
-              h('dt', { text: 'Network' }), h('dd', { 'data-tw': 'confirm-net', text: chainName(q.chain) }),
-              h('dt', { text: 'Network fee' }), h('dd', { 'data-tw': 'confirm-fee', text: feeDd }),
-              nx && f.rate ? h('dt', { text: 'Fee rate' }) : null, nx && f.rate ? h('dd', { text: f.rate + ' sat/vB · ' + (f.level || 'normal') + ' · replace-by-fee on' }) : null,
-              nx && chainObj(q.chain) && chainObj(q.chain).memo ? h('dt', { text: 'Memo' }) : null, nx && chainObj(q.chain) && chainObj(q.chain).memo ? h('dd', { 'data-tw': 'confirm-memo', class: 'tw-mono', text: q.memo ? q.memo.value + (q.memo.type === 'id' ? ' (ID)' : ' (text)') : 'none' }) : null]),
+          // v0.2.2: "You send" card -> recipient card (name or short address + copy, full address under it), network banner / chip, fee in coin + USD, total
+          var pFee = priceOf(q.chain, f.symbol), feeU = pFee && f.gasNative > 0 ? f.gasNative * pFee : 0, same = f.symbol === q.asset && f.gasNative > 0;
+          var totalTxt = !REALMODE ? usdP(vu + (f.gasUsd || 0)) + ' with the fee'
+            : same ? (nx ? '≈ ' : '≤ ') + amt(q.amount + (nx && f.maxNative > f.gasNative ? f.maxNative : f.gasNative)) + ' ' + q.asset + (vu + feeU > 0 ? ' ≈ ' + usdP(vu + feeU) : '')
+            : amt(q.amount) + ' ' + q.asset + (f.gasNative > 0 ? ' + fee' : '') + (vu > 0 && (feeU > 0 || !(f.gasNative > 0)) ? ' ≈ ' + usdP(vu + feeU) : '');
+          if (REALMODE && !nx && f.gasNative > 0 && feeU > 0) feeDd += ' ≈ ' + usdP(feeU);
+          add(out, [cfPair(cfTok('You send', q.asset, q.chain, q.amount, vu, 'cf-pay'), cfTo(own ? own.name + ' · your account' : ct ? ct.name : '', q.to, nx)),
+            cfNet(q.chain),
+            cfRows([nx && q.from ? ['From', short(q.from), null, 'tw-mono'] : null,
+              ['Network', chainName(q.chain), 'confirm-net'],
+              ['Network fee', feeDd, 'confirm-fee'],
+              nx && f.rate ? ['Fee rate', f.rate + ' sat/vB · ' + (f.level || 'normal') + ' · replace-by-fee on'] : null,
+              nx && chainObj(q.chain) && chainObj(q.chain).memo ? ['Memo', q.memo ? q.memo.value + (q.memo.type === 'id' ? ' (ID)' : ' (text)') : 'none', 'confirm-memo', 'tw-mono'] : null,
+              ['Total', totalTxt, 'confirm-total']]),
             nx ? h('div', { class: 'tw-notes', 'data-tw': 'confirm-notes' }, noteEls(q.notes)) : null,
             nx && q.warnings && q.warnings.length ? h('div', { class: 'tw-notes' }, q.warnings.map(function (x) { return h('div', { class: 'tw-warn', role: 'status', text: x }); })) : null,
             firstSendWarn(q.chain),
@@ -2233,7 +2694,7 @@
                 }
                 else msg.replaceChildren(h('div', { class: 'tw-err', role: 'alert', 'data-tw': 'exec-error', text: plainErr(r) }));
               });
-            })]);
+            }, { progress: REALMODE ? 'Signing and sending. You can close this: the status bar at the bottom follows the send.' : 'Sending (demo, nothing leaves this page)…' })]);
           return out;
         });
       }
@@ -2244,19 +2705,19 @@
         if (r.chainId) { var c = chains.filter(function (x) { return x.chainId === r.chainId; })[0]; if (c && liveChain(c.id)) { if (c.id !== st.chain) { st.chain = c.id; st.asset = nativeOf(c.id); netC.sync(); } } else notes.push('The code is for chain id ' + r.chainId + ', which is not a network in this wallet. Only the address was used: check the network.'); }
         if (r.token) { var t = (S.tokens[st.chain] || []).filter(function (x) { return x.address && x.address.toLowerCase() === r.token.toLowerCase(); })[0]; if (t) { st.asset = t.symbol; if (r.units) amount = unitsToDec(r.units, t.decimals); } else notes.push('The code asks for a token that is not in the list for ' + chainName(st.chain) + '. Only the address was used.'); }
         else if (r.wei) { st.asset = nativeOf(st.chain); amount = unitsToDec(r.wei, 18); }
-        to.value = r.address; if (amount) A.inp.value = amount; if (fromChat) { fromChat.remove(); fromChat = null; }   // the address now comes from QR, not from chat
+        to.value = r.address; A.set(st.asset, st.chain); if (amount) A.setCoin(amount); if (fromChat) { fromChat.remove(); fromChat = null; }   // the address now comes from QR, not from chat
         qrNote.replaceChildren.apply(qrNote, notes.map(function (n) { return h('div', { class: 'tw-warn', role: 'status', text: n }); }));
         drawExtras(); sync(); showAddr(); requote(); toast('QR code read · check before sending'); say('QR code read. Address ' + short(r.address) + (amount ? ', amount ' + amount + ' ' + st.asset : ''));
       }
       scanB = REALMODE ? h('button', { type: 'button', class: 'tw-chip tw-scan-b', 'data-tw': 'send-scan', 'aria-label': 'Scan a QR code', onclick: function () { scanSheet(applyQr); } }, [icon('scan'), h('span', { text: 'Scan QR' })]) : null;
       if (P.to && (ADDR_RE.test(String(P.to)) || isNx(st.chain))) to.value = String(P.to);
-      if (P.amount != null && num(P.amount) > 0) A.inp.value = String(P.amount);
+      if (P.amount != null && num(P.amount) > 0) { A.set(st.asset, st.chain); A.setCoin(P.amount); }
       var fromChat = P.fromChat ? h('div', { class: 'tw-warn', role: 'status', 'data-tw': 'send-from-chat', style: 'margin-bottom:10px' }, 'Filled in from the chat' + (P.contact ? ' with your contact “' + P.contact + '”' : '') + '. Nothing is sent: check the address and the amount and confirm it yourself.') : null;
       drawExtras(); sync(); if (to.value) { showAddr(); checkAddr(); requote(); }
       add(v, [head('Send'), fromChat, h('div', { class: 'tw-net', style: 'margin-bottom:6px' }, [netC]),
         h('div', { class: 'tw-field' }, [h('div', { class: 'tw-label-row' }, [h('label', { text: 'To' }), scanB]), to, toHint]), qrNote, quick, A.el, memoBox, lvBox, fee, notesBox, mBox, h('div', { class: 'tw-gap' }), review,
         h('p', { class: 'tw-nfa', text: REALMODE ? 'Check the address: a send cannot be undone.' : 'Demo send between sample accounts. No seed phrase, no key import, nothing leaves this page.' })]);
-      S.onData = function (k) { if (k === 'bal') A.set(st.asset, st.chain); if (k === 'wallets' || k === 'contacts') drawQuick(); if (k === 'prices' && st.q) fee.textContent = feeText(st.q); };
+      S.onData = function (k) { if (k === 'bal') A.set(st.asset, st.chain); if (k === 'wallets' || k === 'contacts') drawQuick(); if (k === 'prices') { A.unit(); if (st.q) fee.textContent = feeText(st.q); } };
       return v;
     }
 
@@ -2316,7 +2777,7 @@
       return h('section', { class: 'tw-view', 'aria-label': 'Buy' }, [head('Buy'),
         h('div', { class: 'tw-empty', style: 'padding-top:30px' }, [h('div', { class: 'tw-okmark', style: 'border-style:dashed' }, icon('buy')), h('b', { style: 'color:var(--tw-text);font-size:17px', text: 'Buying with a card is not in this demo.' }),
           h('span', { text: 'A real wallet would open a payment provider here. This page takes no payment and asks for no card.' }), btn('Back home', function () { go('home'); }, 'is-small')]),
-        h('p', { class: 'tw-nfa', style: 'text-align:center', text: 'Not financial advice. Sample prices only.' })]);
+        h('p', { class: 'tw-nfa', style: 'text-align:center', text: 'Sample prices only.' })]);
     }
 
     // ---------- agent card ----------
@@ -2697,12 +3158,13 @@
       }
       function card(x) {
         var pend = x.status === 'pending', ac = x.action || {}, msg = h('div');
-        var el = h('div', { class: 'tw-req' + (pend ? ' is-pending' : '') + enterCls(x, pend), 'data-tw': 'req', 'data-status': x.status, 'data-id': x.id }, [
+        var el = h('div', { class: 'tw-req tw-cf-card' + (pend ? ' is-pending' : '') + enterCls(x, pend), 'data-tw': 'req', 'data-status': x.status, 'data-id': x.id }, [
           h('div', { class: 'tw-req-top' }, [h('b', { text: x.agent }), h('span', { class: 'tw-stxt' + (x.status === 'expired' || x.status === 'cancelled' ? ' is-refused' : ''), 'data-tw': 'req-status', text: x.status === 'expired' ? 'Not sent (safe default)' : x.status === 'cancelled' ? 'Cancelled · not sent' : x.status === 'approved' ? 'Approved · paid' : x.status === 'sending' ? 'Approved · sending' : 'Waiting for you' })]),
           h('div', { class: 'tw-req-amt' }, [h('span', { class: 'tw-pcard-coins', 'aria-hidden': 'true' }, ac.type === 'swap' ? [tcoin(ac.from, ac.chain, true), tcoin(ac.to, ac.chain, true)] : [tcoin(ac.asset || 'USDC', ac.chain, true)]),
             h('span', { text: ac.type === 'swap' ? amt(ac.amount) + ' ' + ac.from + ' → ' + ac.to : amt(ac.amount) + ' ' + (ac.asset || '') })]),
-          h('div', { class: 'tw-req-sub' }, [h('span', { text: ac.type === 'swap' ? 'about ' + usd(ac.usd) + ' · at least ' + amt(ac.minOut) + ' ' + ac.to : usd(ac.usd) + ' · to ' + short(ac.to) }),
-            h('small', { text: chainName(ac.chain) + (ac.what ? ' · ' + ac.what : '') + (x.origin ? ' · from ' + x.origin : '') })])
+          h('div', { class: 'tw-req-sub' }, [h('span', { class: 'tw-cf-torow' }, [h('span', { text: ac.type === 'swap' ? 'about ' + usd(ac.usd) + ' · at least ' + amt(ac.minOut) + ' ' + ac.to : usd(ac.usd) + ' · to ' + short(ac.to) }), ac.type !== 'swap' && ac.to ? copyBtn(ac.to, 'Address') : null]),
+            h('small', { text: chainName(ac.chain) + (ac.what ? ' · ' + ac.what : '') + (x.origin ? ' · from ' + x.origin : '') })]),
+          pend ? cfNet(ac.chain) : null
         ]);
         var ex = pend || S.tx[x.id] ? explainEl(apFacts(x)) : null; if (ex) el.appendChild(ex);          // v5: what this transaction is, in plain language (live requests only)
         if (!pend && !S.tx[x.id]) el.classList.add('is-past');
@@ -3007,7 +3469,213 @@
           h('dt', { text: 'Build' }), h('dd', { text: REALMODE ? 'EVM mainnets, Bitcoin, Solana, Tron, Stellar + test networks' : 'Demo, sample data' }),
           h('dt', { text: 'Networks' }), h('dd', { text: live })]),
         h('p', { class: 'tw-muted tw-mnote', text: REALMODE ? 'Live on EVM mainnets and on Bitcoin, Solana, Tron and Stellar (real funds), and on the test networks Base Sepolia and Sepolia. Tempo: soon. Swaps on Bitcoin, Solana, Tron and Stellar: soon. Your keys stay in this browser, encrypted with your password; Tide Wallet never sees them. No outside security review of the code yet.' : 'Tide Wallet is a demo. No network, no keys, no money. Prices and routes are samples. There is no seed phrase and no key import here.' }),
-        h('p', { class: 'tw-nfa', text: 'Not financial advice.' })]);
+        h('p', { class: 'tw-nfa', 'data-tw': 'about-disclaimer', text: 'Not financial advice. Start with small amounts.' })]);
+      return v;
+    }
+
+    // ---------- Tide Hub: the Tide Pass (TIDE holder tiers), themes, roadmap votes, releases and news ----------
+    // Pass: api.getPass() (engine reads the TIDE share of supply on Robinhood Chain itself; 'soon' until the token is live).
+    // Feed: hubApi.news() (the extension: bg.js fetches the chat server feed; the landing mock: api.hub). Never payouts: perks are product features.
+    var TIER_ORDER = ['ripple', 'current', 'tide'];
+    var TIER_NAME = { ripple: 'Ripple', current: 'Current', tide: 'Tide' };
+    var THEME_NAME = { tide: 'Tide', abyss: 'Abyss', coral: 'Coral', kelp: 'Kelp', gold: 'Gold' };
+    var THEME_KEY = 'tw.theme', HUBAD_KEY = 'tw.hubAdClosed';
+    function passPerks() { return S.pass && S.pass.perks ? S.pass.perks : { themes: ['tide'], badge: false }; }
+    function themeOk(id) { return passPerks().themes.indexOf(id) >= 0; }
+    function applyTheme() {
+      var id = 'tide'; try { id = localStorage.getItem(THEME_KEY) || 'tide'; } catch (e) { /* storage off */ }
+      if (!THEME_NAME[id] || !themeOk(id)) id = 'tide';
+      if (id === 'tide') R.removeAttribute('data-theme'); else R.setAttribute('data-theme', id);
+      return id;
+    }
+    function setTheme(id) { if (!themeOk(id)) return; try { localStorage.setItem(THEME_KEY, id); } catch (e) { /* storage off */ } applyTheme(); say('Theme: ' + THEME_NAME[id]); }
+    function loadPass(refresh) {
+      if (!PASS) return Promise.resolve(null);
+      return Promise.resolve(api.getPass(refresh ? { refresh: true } : {})).then(function (p) { if (p && p.ok) { S.pass = p; applyTheme(); T.key = null; updTop(); notify('pass'); } return p; }, function () { return null; });
+    }
+    // holder mark in the account pill: a coloured ring around the avatar (the pill is too narrow for a text badge)
+    function passRing(av) {
+      var t = S.pass && S.pass.tier; if (!t || !passPerks().badge || !av) return av;
+      av.classList.add('tw-av-pass', 'is-' + t); av.setAttribute('data-tw', 'pass-badge'); av.setAttribute('title', 'Tide Pass · ' + TIER_NAME[t]); return av;
+    }
+    function passBadge() {
+      var t = S.pass && S.pass.tier; if (!t || !passPerks().badge) return null;
+      return h('span', { class: 'tw-pass-chip is-' + t, 'data-tw': 'pass-badge', title: 'Tide Pass · ' + TIER_NAME[t] }, TIER_NAME[t]);
+    }
+    function loadHub(refresh) {
+      if (!hubApi) return Promise.resolve(null);
+      return Promise.resolve(hubApi.news(refresh ? { refresh: true } : {})).then(function (r) { if (r && r.ok) { S.hub = r; notify('hub'); } return r; }, function () { return null; });
+    }
+    // banner slides (Tide Hub feed: news.slides = [{ id, img:'hub/…webp', alt }]): image slides that turn by themselves every 5 s.
+    // Pauses on hover / focus / hidden tab; no auto-turn with reduced motion (dots and swipe still work). Slides whose image fails are dropped.
+    var CAR_MS = 5000, carOk = {};
+    function slidesReady(sl, cb) {
+      var left = sl.length, ok = [];
+      sl.forEach(function (s, k) {
+        if (carOk[s.img] != null) { if (carOk[s.img]) ok[k] = s; if (!--left) cb(ok.filter(Boolean)); return; }
+        var im = new Image(); im.onload = function () { carOk[s.img] = true; ok[k] = s; if (!--left) cb(ok.filter(Boolean)); }; im.onerror = function () { carOk[s.img] = false; if (!--left) cb(ok.filter(Boolean)); }; im.setAttribute('src', s.img);
+      });
+    }
+    function carousel(sl, closeBtn) {
+      var n = sl.length, i = 0, hover = false, focus = false;
+      var reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+      var slides = sl.map(function (s, k) {
+        return h('button', { type: 'button', class: 'tw-hubcar-slide', 'aria-roledescription': 'slide', 'aria-label': (k + 1) + ' of ' + n + ': ' + (s.alt || 'Tide Hub') + '. Open Tide Hub', 'data-tw': 'hub-slide', 'data-id': s.id, onclick: function () { go('hub'); } },
+          [h('img', { src: s.img, alt: '', draggable: 'false' })]);
+      });
+      var track = h('div', { class: 'tw-hubcar-track' }, slides);
+      var dots = n > 1 ? sl.map(function (s, k) { var d = h('button', { type: 'button', class: 'tw-hubcar-dot', 'aria-label': 'Slide ' + (k + 1), 'data-tw': 'hub-dot', onclick: function () { show(k); } }, [h('i', { 'aria-hidden': 'true' })]); return d; }) : [];
+      var wrap = h('div', { class: 'tw-hubcar', role: 'region', 'aria-roledescription': 'carousel', 'aria-label': 'Tide Hub news', 'data-tw': 'hub-ad' }, [h('div', { class: 'tw-hubcar-view' }, [track]), n > 1 ? h('div', { class: 'tw-hubcar-dots' }, dots) : null, closeBtn]);
+      function show(k) {
+        i = (k + n) % n; track.style.transform = 'translateX(' + (-100 * i) + '%)'; wrap.setAttribute('data-slide', String(i + 1));
+        slides.forEach(function (s, j) { s.tabIndex = j === i ? 0 : -1; s.setAttribute('aria-hidden', j === i ? 'false' : 'true'); });
+        dots.forEach(function (d, j) { d.classList.toggle('is-on', j === i); d.setAttribute('aria-current', j === i ? 'true' : 'false'); });
+      }
+      wrap.addEventListener('mouseenter', function () { hover = true; }); wrap.addEventListener('mouseleave', function () { hover = false; });
+      wrap.addEventListener('focusin', function () { focus = true; }); wrap.addEventListener('focusout', function () { focus = false; });
+      var x0 = null; wrap.addEventListener('pointerdown', function (e) { x0 = e.clientX; });
+      wrap.addEventListener('pointerup', function (e) { if (x0 == null) return; var dx = e.clientX - x0; x0 = null; if (Math.abs(dx) > 40) { show(i + (dx < 0 ? 1 : -1)); e.preventDefault(); } });
+      if (n > 1 && !reduced) every(function () { if (!hover && !focus && document.visibilityState === 'visible' && wrap.isConnected) show(i + 1); }, CAR_MS);
+      show(0); return wrap;
+    }
+    // the "ad" under the network picker on Home: opens the Hub. Closing hides this banner until the feed has a new one.
+    function hubAd() {
+      if (!hubApi && !PASS) return null;
+      var box = h('div', { 'data-tw': 'hub-ad-box' });
+      function draw() {
+        var b = S.hub && S.hub.news && S.hub.news.banner, id = b ? b.id : 'hub-default', closed = null;
+        try { closed = localStorage.getItem(HUBAD_KEY); } catch (e) { /* storage off */ }
+        if (closed === id) { box.replaceChildren(); return; }
+        var t = S.pass && S.pass.tier;
+        var x = ibtn('close', 'Hide this banner', function (e) { e.stopPropagation(); try { localStorage.setItem(HUBAD_KEY, id); } catch (er) { /* storage off */ } box.replaceChildren(); say('Banner hidden. Tide Hub stays in the menu.'); }, 'is-sm tw-hubad-x');
+        x.setAttribute('data-tw', 'hub-ad-close');
+        var sl = S.hub && S.hub.news && Array.isArray(S.hub.news.slides) ? S.hub.news.slides : [];
+        if (sl.length) {
+          var sig = sl.map(function (z) { return z.img; }).join('|');
+          if (box._sig === sig && box.firstChild) return;                // the same slides: keep the running carousel
+          slidesReady(sl, function (ok) { if (!ok.length) { drawText(); return; } if (box._sig === sig && box.querySelector('.tw-hubcar')) return; box._sig = sig; box.replaceChildren(carousel(ok, x)); });
+          if (!box.firstChild) drawText();
+          return;
+        }
+        drawText();
+        function drawText() {
+        box._sig = null;
+        var card = h('button', { type: 'button', class: 'tw-hubad', 'data-tw': 'hub-ad', onclick: function () { go('hub'); } }, [
+          h('span', { class: 'tw-hubad-glow', 'aria-hidden': 'true' }),
+          h('span', { class: 'tw-hubad-k' }, [h('i', { class: 'tw-hubad-dot', 'aria-hidden': 'true' }), (b && b.kicker) || 'Tide Hub', t ? h('b', { text: ' · ' + TIER_NAME[t] + ' pass' }) : null]),
+          h('span', { class: 'tw-hubad-t', text: t ? 'Your Tide Pass perks are on' : (b && b.title) || 'Tide Pass is coming' }),
+          h('span', { class: 'tw-hubad-s', text: (b && b.text) || 'Hold TIDE, unlock more of the wallet. Releases and news inside.' }),
+          h('span', { class: 'tw-hubad-go', 'aria-hidden': 'true' }, ['Open Hub', icon('chev')])]);
+        box.replaceChildren(h('div', { class: 'tw-hubad-wrap' }, [card, x]));
+        }
+      }
+      draw(); box._upd = draw; return box;
+    }
+    function fmtPct(p) { return p >= 0.1 ? nf(2, 2).format(p) + '%' : p >= 0.001 ? nf(2, 4).format(p) + '%' : p > 0 ? '< 0.001%' : '0%'; }
+    function perkLines(pk) {
+      var b = S.pass && S.pass.base || {};
+      return [pk.badge ? 'Holder badge in the header' : null,
+        'Themes: ' + pk.themes.map(function (x) { return THEME_NAME[x]; }).join(', '),
+        pk.chatBoost ? 'Assistant: a reserve after the shared daily limit' + (pk.chatBoost > 1 ? ', ' + (pk.chatBoost === 2 ? '2' : '3') + '× messages a minute' : '') : null,
+        pk.openPerAgent > (b.openPerAgent || 20) ? 'Up to ' + pk.openPerAgent + ' open plans and orders per agent' : null,
+        pk.sessionHours > (b.sessionHours || 24) ? 'Trading sessions up to ' + pk.sessionHours + ' h' : null,
+        pk.early ? 'Early posts in the Hub' : null, pk.vote ? 'Votes on the roadmap' : null].filter(Boolean);
+    }
+    function viewHub() {
+      var v = h('section', { class: 'tw-view', 'aria-label': 'Tide Hub' });
+      var passBox = h('div', { 'data-tw': 'hub-pass' }), themeBox = h('div', { 'data-tw': 'hub-themes' }), pollBox = h('div', { 'data-tw': 'hub-polls' }), feedBox = h('div', { 'data-tw': 'hub-feed' });
+      var refresh = ibtn('refresh', 'Refresh', function () { run(refresh, function () { return Promise.all([loadPass(true), loadHub(true)]); }, function () { drawAll(); toast('Hub updated'); }); }, 'is-sm');
+      refresh.setAttribute('data-tw', 'hub-refresh');
+      function tierCards(cur) {
+        var base = S.pass && S.pass.base;
+        return h('div', { class: 'tw-tiers', role: 'list' }, (S.pass ? S.pass.tiers : []).map(function (t) {
+          var on = cur === t.id, got = cur && TIER_ORDER.indexOf(cur) >= TIER_ORDER.indexOf(t.id);
+          return h('div', { class: 'tw-tier is-' + t.id + (on ? ' is-on' : '') + (got ? ' is-got' : ''), role: 'listitem', 'data-tw': 'tier-' + t.id }, [
+            h('div', { class: 'tw-tier-top' }, [h('b', { text: t.name }), h('span', { class: 'tw-mono', text: '≥ ' + t.minPct + '% of supply' }), on ? h('span', { class: 'tw-tier-you', text: 'You' }) : null]),
+            h('ul', {}, perkLines(t.perks).map(function (l) { return h('li', { text: l }); }))]);
+        }).concat(base ? [h('p', { class: 'tw-muted tw-tier-base', text: 'Everyone keeps today’s wallet: ' + base.openPerAgent + ' open plans and orders per agent, sessions up to ' + base.sessionHours + ' h. A tier only adds.' })] : []));
+      }
+      function drawPass() {
+        var p = S.pass;
+        if (!PASS) { passBox.replaceChildren(); return; }
+        if (!p) { rc(passBox, skel(2)); return; }
+        var head1 = h('div', { class: 'tw-pass-head' }, [h('span', { class: 'tw-k', text: 'Tide Pass' }), h('span', { style: 'flex:1' }), refresh]);
+        if (p.status === 'soon') {
+          rc(passBox, h('div', { class: 'tw-pass is-soon', 'data-tw': 'pass-soon' }, [head1,
+            h('div', { class: 'tw-pass-big' }, [h('b', { text: 'Soon' }), h('span', { text: 'TIDE on Robinhood Chain' })]),
+            h('p', { class: 'tw-muted', text: 'When TIDE is live, the wallet checks your share of the supply on its own accounts. Nothing leaves this device unless you link the pass to the assistant.' }),
+            tierCards(null)]));
+          return;
+        }
+        if (p.status === 'error') { rc(passBox, h('div', { class: 'tw-pass' }, [head1, errBox(p.message || 'Could not read Robinhood Chain.', function () { loadPass(true).then(drawAll); }), tierCards(null)])); return; }
+        var t = p.tier, nx = p.next ? TIER_NAME[p.next] : null;
+        var minNext = p.next ? (p.tiers.filter(function (x) { return x.id === p.next; })[0] || {}).minPct : null;
+        var prog = minNext ? Math.max(0, Math.min(1, p.pct / minNext)) : 1;
+        var linkRow = null;
+        if (t && hubApi && S.hub && S.hub.server) {
+          var lk = S.hub.link;
+          if (lk) {
+            var ul = btn('Unlink', null, 'is-small'); ul.setAttribute('data-tw', 'pass-unlink');
+            ul.addEventListener('click', function () { run(ul, function () { return hubApi.unlink(); }, function () { loadHub(true).then(drawAll); toast('Pass unlinked'); }); });
+            linkRow = h('div', { class: 'tw-pass-link is-on', 'data-tw': 'pass-linked' }, [h('div', {}, [h('b', { text: 'Linked to the assistant' }), h('small', { text: TIER_NAME[lk.tier] + ' · until ' + hms(lk.expiresAt) + '. Renew after that.' })]), ul]);
+          } else {
+            var lb = btn('Link pass', null, 'is-small is-main'); lb.setAttribute('data-tw', 'pass-link');
+            lb.addEventListener('click', function () { run(lb, function () { return hubApi.link(); }, function (r) { if (r && r.ok) { toast('Pass linked: ' + TIER_NAME[r.tier]); say('Tide Pass linked'); loadHub(true).then(drawAll); } else toast((r && r.message) || 'Could not link the pass.', 3200); }); });
+            linkRow = h('div', { class: 'tw-pass-link', 'data-tw': 'pass-link-row' }, [h('div', {}, [h('b', { text: 'Use the pass in the assistant' }), h('small', { text: 'Signs a message with your holding account and shares that one address with the Tide Wallet server. No transaction, no cost. Needed for the chat reserve and votes.' })]), lb]);
+          }
+        }
+        rc(passBox, h('div', { class: 'tw-pass' + (t ? ' is-' + t : ' is-none'), 'data-tw': 'pass-card', 'data-tier': t || 'none' }, [head1,
+          h('div', { class: 'tw-pass-big' }, [h('b', { 'data-tw': 'pass-tier', text: t ? TIER_NAME[t] : 'No tier yet' }), h('span', { class: 'tw-mono', 'data-tw': 'pass-share', text: (S.hideBal ? '•••' : fmtPct(p.pct)) + ' of TIDE supply' })]),
+          nx ? h('div', { class: 'tw-pass-bar', role: 'progressbar', 'aria-label': 'Progress to ' + nx, 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(Math.round(prog * 100)) }, [h('i', { style: 'width:' + (prog * 100).toFixed(1) + '%' })]) : null,
+          nx ? h('small', { class: 'tw-muted', text: (S.hideBal ? '' : '+' + fmtPct(p.toNextPct) + ' ') + 'to ' + nx }) : h('small', { class: 'tw-muted', text: 'Top tier. Every perk is on.' }),
+          p.stale ? h('small', { class: 'tw-muted', text: 'Last read ' + hms(p.at) + '. Refresh to check again.' }) : null,
+          linkRow, tierCards(t)]));
+      }
+      function drawThemes() {
+        if (!PASS) { themeBox.replaceChildren(); return; }
+        var cur = applyTheme();
+        rc(themeBox, h('div', { class: 'tw-hub-sec' }, [h('h3', { class: 'tw-k', text: 'Themes' }),
+          h('div', { class: 'tw-themes', role: 'radiogroup', 'aria-label': 'Wallet theme' }, Object.keys(THEME_NAME).map(function (id) {
+            var ok = themeOk(id), need = ok ? null : (S.pass && S.pass.tiers || []).filter(function (t) { return t.perks.themes.indexOf(id) >= 0; })[0];
+            return h('button', { type: 'button', class: 'tw-theme is-' + id + (cur === id ? ' is-on' : ''), role: 'radio', 'aria-checked': cur === id ? 'true' : 'false', disabled: !ok, 'data-tw': 'theme-' + id,
+              title: ok ? THEME_NAME[id] : THEME_NAME[id] + ': ' + (need ? need.name : 'Tide') + ' tier', onclick: function () { setTheme(id); drawThemes(); } },
+              [h('i', { 'aria-hidden': 'true' }), h('span', { text: THEME_NAME[id] }), ok ? null : h('small', { text: need ? need.name : '' })]);
+          }))]));
+      }
+      function drawPolls() {
+        var n = S.hub && S.hub.news; if (!n || !n.polls || !n.polls.length) { pollBox.replaceChildren(); return; }
+        var canVote = !!(S.hub.link && S.hub.link.tier === 'tide');
+        rc(pollBox, h('div', { class: 'tw-hub-sec' }, [h('h3', { class: 'tw-k', text: 'Roadmap vote' })].concat(n.polls.map(function (q) {
+          var tl = q.tallies, sum = tl ? Object.keys(tl).reduce(function (s, k) { return s + tl[k]; }, 0) : 0;
+          return h('div', { class: 'tw-poll', 'data-tw': 'poll-' + q.id }, [h('b', { text: q.question }),
+            h('div', { class: 'tw-poll-opts' }, q.options.map(function (o) {
+              var c = tl ? tl[o.id] || 0 : null, mine = q.yourVote === o.id;
+              var b = h('button', { type: 'button', class: 'tw-poll-opt' + (mine ? ' is-mine' : ''), disabled: !canVote, 'aria-pressed': mine ? 'true' : 'false', 'data-tw': 'vote-' + o.id }, [
+                tl ? h('i', { class: 'tw-poll-fill', style: 'width:' + (sum ? (c / sum * 100).toFixed(1) : 0) + '%', 'aria-hidden': 'true' }) : null,
+                h('span', { text: o.label }), tl ? h('small', { class: 'tw-mono', text: String(c) }) : null]);
+              b.addEventListener('click', function () { run(b, function () { return hubApi.vote(q.id, o.id); }, function (r) { if (r && r.ok) { toast('Vote counted'); loadHub(true).then(drawAll); } else toast((r && r.message) || 'The vote was not counted.', 3000); }); });
+              return b;
+            })),
+            h('small', { class: 'tw-muted', text: canVote ? 'One vote per holder. You can change it until ' + (q.until ? String(q.until).slice(0, 10) : 'the poll closes') + '.' : 'Tide-tier holders vote here after linking the pass.' })]);
+        }))));
+      }
+      function drawFeed() {
+        var r = S.hub;
+        if (!hubApi) { feedBox.replaceChildren(); return; }
+        if (!r) { rc(feedBox, skel(3)); return; }
+        var KIND = { release: 'Release', news: 'News', early: 'Early look' };
+        rc(feedBox, h('div', { class: 'tw-hub-sec' }, [h('h3', { class: 'tw-k', text: 'Releases and news' }), r.offline ? h('small', { class: 'tw-muted', 'data-tw': 'hub-offline', text: 'Offline: showing the copy that came with this version.' }) : null].concat(r.news.items.map(function (x) {
+          return h('article', { class: 'tw-post is-' + x.kind, 'data-tw': 'post-' + x.id }, [
+            h('div', { class: 'tw-post-top' }, [h('span', { class: 'tw-post-kind', text: KIND[x.kind] || 'News' }), x.date ? h('span', { class: 'tw-mono tw-muted', text: x.date }) : null]),
+            h('h4', { text: x.title }), x.text ? h('p', { text: x.text }) : null,
+            x.bullets && x.bullets.length ? h('ul', {}, x.bullets.map(function (b) { return h('li', { text: b }); })) : null]);
+        }))));
+        var top = r.news.items[0]; if (top && hubApi.seen) hubApi.seen(top.id);
+      }
+      function drawAll() { drawPass(); drawThemes(); drawPolls(); drawFeed(); }
+      add(v, [head('Tide Hub', ['home']), passBox, themeBox, pollBox, feedBox, h('p', { class: 'tw-muted tw-mnote', text: 'The pass unlocks product features only: no payouts, no yield, no fee share. ' })]);
+      drawAll(); loadPass(false).then(drawAll); loadHub(false).then(drawAll);
+      S.onData = function (k) { if (k === 'pass' || k === 'hub') drawAll(); };
       return v;
     }
 
@@ -3326,10 +3994,11 @@
       var amountTxt = ac.type === 'swap' ? amt(ac.amount) + ' ' + ac.from + ' → ' + ac.to : amt(ac.amount) + ' ' + (ac.asset || 'USDC');
       var toTxt = ac.type === 'swap' ? 'swap inside your wallet' : f.rp.kind === 'contact' ? 'to contact ' + f.rp.label : f.rp.kind === 'allow' ? 'to ' + f.rp.label + ' (on allow-list)' : 'to an unknown address';
       var stTxt = { pending: 'Waiting for you', approved: 'Approved · paid', cancelled: 'Cancelled · not sent', expired: 'Not sent (safe default)', sending: 'Sending…', unknown: 'Status unknown' }[x.status] || x.status;
-      var el = h('div', { class: 'tw-vreq' + (pend ? ' is-pending' : '') + (f.rp.kind === 'unknown' ? ' is-unknown' : '') + enterCls(x, pend), 'data-tw': 'v-req', 'data-id': x.id, 'data-status': x.status }, [
+      var el = h('div', { class: 'tw-vreq tw-cf-card' + (pend ? ' is-pending' : '') + (f.rp.kind === 'unknown' ? ' is-unknown' : '') + enterCls(x, pend), 'data-tw': 'v-req', 'data-id': x.id, 'data-status': x.status }, [
         h('div', { class: 'tw-req-top' }, [h('b', { text: x.agent }), h('span', { class: 'tw-stxt' + (x.status === 'expired' || x.status === 'cancelled' ? ' is-refused' : ''), 'data-tw': 'v-req-status', text: stTxt })]),
         h('div', { class: 'tw-vreq-amt' }, [h('span', { class: 'tw-pcard-coins', 'aria-hidden': 'true' }, ac.type === 'swap' ? [tcoin(ac.from, ac.chain, true), tcoin(ac.to, ac.chain, true)] : [tcoin(ac.asset || 'USDC', ac.chain, true)]), h('span', { class: 'tw-mono', text: amountTxt })]),
-        h('div', { class: 'tw-vreq-sub' }, [h('span', { 'data-tw': 'v-req-to', text: toTxt + (ac.type !== 'swap' && ac.to ? ' · ' + short(ac.to) : '') }), h('span', { text: ' · ' + (ac.usd != null ? usd(ac.usd) + ' · ' : '') + chainName(ac.chain) + (ac.what ? ' · ' + ac.what : '') })]),
+        h('div', { class: 'tw-vreq-sub' }, [h('span', { 'data-tw': 'v-req-to', text: toTxt + (ac.type !== 'swap' && ac.to ? ' · ' + short(ac.to) : '') }), ac.type !== 'swap' && ac.to ? copyBtn(ac.to, 'Address') : null, h('span', { text: ' · ' + (ac.usd != null ? usd(ac.usd) + ' · ' : '') + chainName(ac.chain) + (ac.what ? ' · ' + ac.what : '') })]),
+        cfNet(ac.chain),
         h('div', { class: 'tw-vfacts' }, [f.rp.kind === 'unknown' ? h('span', { class: 'tw-vfact is-bad', text: 'unknown address' }) : f.rp.kind === 'swap' ? null : h('span', { class: 'tw-vfact', text: f.rp.kind === 'contact' ? 'contact' : 'on allow-list' }),
           f.share != null ? h('span', { class: 'tw-vfact' + (f.share > 50 ? ' is-bad' : ''), text: f.share + '% of the daily line' }) : null, f.spent != null ? h('span', { class: 'tw-vfact', text: 'line ' + f.spent + '% spent' }) : null,
           f.crosses ? h('span', { class: 'tw-vfact is-bad', text: 'would cross the line' }) : null, f.first === true ? h('span', { class: 'tw-vfact is-bad', 'data-tw': 'v-first', text: 'first time' }) : null]), explainEl(f)]);
@@ -3387,7 +4056,7 @@
         h('p', { class: 'tw-vdecide', 'data-tw': 'v-decide', text: 'You decide — the wallet only acts on your click.' })];
       if (!x) kids.push(vnote('This request is no longer in the wallet.', 'v-missing'));
       else { if (x.status !== 'pending') kids.push(vnote('This request is no longer waiting.', 'v-gone')); kids.push(apCard(x)); }
-      kids.push(h('p', { class: 'tw-nfa', style: 'margin:6px 0 0', text: 'Checks your rules only · not financial advice' }));
+      kids.push(h('p', { class: 'tw-nfa', style: 'margin:6px 0 0', text: 'Checks your rules only' }));
       return vwrap('advise_approval', 'info', 'Advice' + (x ? ' · ' + x.agent : ''), kids, freshFoot(['approvals', 'agents']));
     }
     // ---- show_balances ----
@@ -3409,7 +4078,7 @@
     function vHelp(v) {
       var site = function () { if (typeof HOST.connectSite === 'function') connectSiteSheet(); else go('sites'); };
       var H = {
-        start: ['Getting started', ['Save your recovery phrase: it is the only way back if this browser is lost.', 'Get test coins: Receive shows your address; Get test ETH opens a faucet page.', 'Try a swap, or connect an agent site and give it rails.'], [['Receive', function () { go('receive'); }], canFaucet() ? ['Get test ETH', function () { faucetSheet(null); }] : null, ['Open swap', function () { go('swap'); }]]],
+        start: ['Getting started', ['Save your recovery phrase: it is the only way back if this browser is lost.', 'Add coins: Receive shows your address' + (canFaucet() && !hasMainFunds() && onTestView() ? '; on a test network, Get test ETH opens a faucet page.' : '. Mainnets move real funds: start small.'), 'Try a swap, or watch a test agent, then connect an agent site and give it rails.'], [['Receive', function () { go('receive'); }], ['Open swap', function () { go('swap'); }], canFaucet() && !hasMainFunds() && onTestView() ? ['Get test ETH', function () { faucetSheet(null); }] : null]],
         rails: ['How the five rails work', ['On/off: the agent is on, inside its hours and access time.', 'Allowed list: the network and address are on its list.', 'Price check: it gave a price source.', 'Spending limits: fits the per-payment, day, week and month caps.', 'Asks you: above your threshold it waits. No answer = not sent.'], [['Open agents', toAgentsTab]]],
         agents: ['Agents', ['Open the agent site and connect it (Menu → Connected sites).', 'Approve it here and pick a rails template: Careful, Standard or Open.', 'Watch its spending, refusals and waiting requests in the Agents tab.', 'Pause, resume or Stop all agents at any time.'], [['Open agents', toAgentsTab], ['Connect a site', site]]],
         connect_site: ['Connect an agent site', ['Open the agent page in a tab.', 'Menu → Connected sites → Connect this site. Chrome asks to allow only that site.', 'The page calls window.tide; you approve it here and pick its rails.', 'Disconnect any time in the agent card or Connected sites.'], [['Connected sites', function () { go('sites'); }], typeof HOST.connectSite === 'function' ? ['Connect this site', site] : null]],
@@ -3513,10 +4182,276 @@
       if (a) { var ob = btn('Open agent', function () { go('agent', { id: a.id }); }, 'is-small'); ob.setAttribute('data-tw', 'v-open-agent'); ob.setAttribute('data-key', 'why-open-' + a.id); kids.push(h('div', { class: 'tw-row-btns tw-vacts' }, [ob])); }
       return vwrap('show_refusal_explain', 'info', title, kids, freshFoot(['acts', 'agents']));
     }
+    // ================= v7: help guide (show_guide), shortcuts (show_actions), "Watch a test agent" (show_agent_demo) =================
+    // Everything here is drawn from the wallet's own state; buttons only open wallet screens, example questions are answered on the device.
+    function chatAskLocal(text) { if (typeof S.chatSay === 'function') S.chatSay(text); else go('chat'); }
+    function openSite() { if (typeof HOST.connectSite === 'function') connectSiteSheet(); else go('sites'); }
+    function noAgentsYet() { return !!S.agents && !S.agents.some(function (a) { return !a.killed; }); }
+    function onTestView() { return S.chain === 'all' ? !hasMainFunds() : chainIsTest(S.chain); }
+    // shortcut buttons by id (the same list as ACTION_IDS in src/chat/local.js); unavailable ones are skipped
+    // v8: chain (from show_actions.chain) opens Receive / Send / Swap on that network (Receive on Solana etc.); unknown or dead network = the current one
+    function gAct(id, main, key, chain) {
+      var ch = chain && liveChain(chain) ? chain : null, cn = ch ? ' · ' + chainName(ch) : '';
+      var A = {
+        receive: ['Receive' + cn, function () { go('receive', ch ? { net: isNx(ch) ? ch : 'evm' } : {}); }], send: ['Send' + cn, function () { go('send', ch ? { chain: ch } : {}); }], swap: ['Open swap' + cn, function () { go('swap', ch ? { chain: ch } : {}); }], home: ['Home', function () { go('home'); }],
+        activity: ['Activity', function () { go('activity'); }], agents: ['Agents', function () { go('agents'); }], new_agent: ['New agent', function () { go('newagent'); }],
+        connect_site: [typeof HOST.connectSite === 'function' ? 'Connect this site' : 'Connected sites', openSite], sites: ['Connected sites', function () { go('sites'); }], inbox: ['Approvals', function () { go('inbox'); }],
+        plans: TRADING ? ['Plans & orders', function () { go('plans'); }] : null, settings: ['Settings', function () { go('settings'); }],
+        backup: REALMODE && typeof api.confirmBackup === 'function' && S.state.backedUp === false ? ['Back up now', backupSheet] : ['Settings', function () { go('settings'); }],
+        networks: ['Networks', function () { go('networks'); }], contacts: ['Contacts', function () { go('contacts'); }], faucet: canFaucet() ? ['Get test ETH', function () { faucetSheet(S.chain !== 'all' && chainIsTest(S.chain) ? S.chain : null); }] : null,
+        hub: PASS || hubApi ? ['Open Tide Hub', function () { go('hub'); }] : null,
+        watch_demo: typeof api.simulateAgent === 'function' && typeof S.chatSay === 'function' ? ['Watch a test agent', function () { chatAskLocal('Watch a test agent'); }] : null,
+        chat_settings: typeof S.chatSettings === 'function' ? ['Chat settings', function () { S.chatSettings(); }] : null
+      };
+      if (id === 'docs') return h('a', { class: 'tw-btn is-small' + (main ? ' is-main' : ''), href: 'https://tidewallet.cc/#docs', target: '_blank', rel: 'noopener noreferrer', 'data-tw': 'v-act', 'data-act': 'docs', 'data-key': key || null }, [h('span', { text: 'Developer docs' }), icon('ext')]);
+      var a = A[id]; if (!a) return null;
+      var b = btn(a[0], a[1], 'is-small' + (main ? ' is-main' : '')); b.setAttribute('data-tw', 'v-act'); b.setAttribute('data-act', id); if (key) b.setAttribute('data-key', key); if (ch && /^(receive|send|swap)$/.test(id)) b.setAttribute('data-chain', ch); return b;
+    }
+    function gActs(ids, keyBase, chain) { var out = []; (ids || []).forEach(function (id) { var b = gAct(id, !out.length, keyBase ? keyBase + '-' + id : null, chain); if (b && !out.some(function (x) { return x.getAttribute('data-act') === b.getAttribute('data-act') && x.textContent === b.textContent; })) out.push(b); }); return out; }
+    function vActions(v) {
+      var bs = gActs(v.actions, 'va-' + v.actions.join('-') + (v.chain ? '-' + v.chain : ''), v.chain); if (!bs.length) return null;
+      return h('div', { class: 'tw-row-btns tw-vacts tw-vshort', role: 'group', 'aria-label': 'Shortcuts', 'data-tw': 'v-actions', 'data-view': 'show_actions' }, bs);
+    }
+    // v8: show_replies: tappable chips under the answer; a tap sends reply.text as the person's own message (nothing else happens)
+    function vReplies(v) {
+      if (typeof S.chatReply !== 'function') return null;
+      var bs = v.replies.map(function (r, i) {
+        var b = h('button', { type: 'button', class: 'tw-chip tw-vreply', 'data-tw': 'v-reply', 'data-key': 'vr-' + i + '-' + r.text.slice(0, 20), 'aria-label': 'Reply: ' + r.text, text: r.label });
+        b.addEventListener('click', function () { if (typeof S.chatReply === 'function') S.chatReply(r.text); }); return b;
+      });
+      return bs.length ? h('div', { class: 'tw-chips tw-vreplies', role: 'group', 'aria-label': 'Quick replies', 'data-tw': 'v-replies', 'data-view': 'show_replies' }, bs) : null;
+    }
+    // animated mini-diagram: nodes in a row, a dot runs along them and each lights in turn; optional outcomes light after it.
+    // transform/opacity only; prefers-reduced-motion: static (CSS). aria-hidden: the lines above say the same in words.
+    function gFlow(nodes, outs, label) {
+      var n = nodes.length, dur = outs ? 6.4 : 5, move = outs ? 0.55 : 0.8;
+      var row = h('div', { class: 'tw-gflow' + (outs ? ' has-out' : ''), style: '--n:' + n + ';--dur:' + dur + 's' }, [h('span', { class: 'tw-gflow-line' }), h('span', { class: 'tw-gflow-run' }, h('i'))]
+        .concat(nodes.map(function (x, i) { return h('span', { class: 'tw-gnode', style: '--d:' + (i * move * dur / Math.max(1, n - 1)).toFixed(2) + 's' }, [h('i', { class: 'tw-gnode-ic' }, icon(x[0])), h('small', { text: x[1] })]); })));
+      var kids = [row];
+      if (outs) kids.push(h('div', { class: 'tw-gouts' }, outs.map(function (o, k) { return h('span', { class: 'tw-gout is-' + o[0], style: '--d:' + ((move + 0.06 + k * 0.12) * dur).toFixed(2) + 's' }, [icon(o[1]), h('span', { text: o[2] })]); })));
+      return h('figure', { class: 'tw-gdia', 'data-tw': 'v-guide-dia', role: 'img', 'aria-label': label }, kids);
+    }
+    var GUIDE_T = ['start', 'agents', 'rails', 'swaps', 'trading', 'safety', 'builders'];
+    var GUIDE_LBL = { start: 'Start here', agents: 'Agents', rails: 'Rails', swaps: 'Swaps & sends', trading: 'Trading', safety: 'Safety', builders: 'For builders' };
+    function guideDef(t) {
+      switch (t) {
+        case 'start': return { lines: ['A self-custody wallet: your keys stay in this browser, encrypted with your password.', 'Save the recovery phrase first: it is the only way back.', 'Add coins with Receive, then swap or send. Nothing moves until you confirm.', 'Agents are sites that pay for you, only inside rails you set.'],
+          flow: [['lock', 'Save phrase'], ['recv', 'Add coins'], ['swap', 'Swap · send'], ['agent', 'Agent on rails']], label: 'Save the phrase, add coins, swap or send, then let an agent pay inside its rails',
+          acts: noAgentsYet() ? ['receive', 'watch_demo', 'swap'] : ['receive', 'swap', 'agents'], asks: ['How do I start an agent?', 'What are the five rails?', 'What does the chat send to the server?'] };
+        case 'agents': return { steps: ['Open the agent\'s site in a tab.', 'Menu → Connected sites → Connect this site. Chrome asks for that one site only.', 'The site asks to connect: pick a template (Careful, Standard or Open) and the access time.', 'Set limits in its card: daily line, per-payment cap, ask-you-above, networks and allowed addresses.', 'Start on a test network or with small amounts. Watch Activity and the agent report.', 'Pause it, or Stop all agents, any time.'],
+          flow: [['globe', 'Site'], ['panel', 'Connect'], ['layers', '5 rails']], outs: [['ok', 'check', 'Paid'], ['wait', 'bell', 'Waits for you'], ['bad', 'close', 'Refused']], label: 'A site connects, its request passes five rails and is paid, waits for you or is refused',
+          acts: ['connect_site', 'watch_demo', 'agents', 'docs'], asks: ['Watch a test agent', 'How do approvals work?', 'What are templates?'] };
+        case 'rails': return { lines: ['On/off: paused, shut down, outside working hours or access time → stops.', 'Allowed list: only its networks and addresses.', 'Price check: it must name a price source.', 'Spending limits: per payment, day, week, month. Crossing a line refuses the payment whole.', 'Asks you: above your threshold it waits. No answer = not sent.'],
+          flow: [['light', 'On/off'], ['book', 'Allowed list'], ['search', 'Price check'], ['sliders', 'Limits'], ['bell', 'Asks you']], label: 'Every agent payment passes On/off, Allowed list, Price check, Spending limits and Asks you, in that order',
+          acts: ['watch_demo', 'agents'], asks: ['Why was a payment refused?', 'How do approvals work?', 'Watch a test agent'] };
+        case 'swaps': return { lines: ['Swap: the quote shows the minimum you receive (slippage, 0.5 % by default). Hold to confirm.', 'Swaps run on Ethereum, Base, Arbitrum, OP, Polygon, BNB Chain, Avalanche and the test networks.', 'Send: pick the coin and network, paste, scan or pick a contact, check the fee. A send cannot be undone.', 'Bitcoin, Solana, Tron, Stellar: send and receive only.'],
+          flow: [['swap', 'Quote'], ['check', 'Minimum'], ['up', 'Hold to confirm'], ['arrow', 'Status bar']], label: 'Get a quote, check the minimum received, hold to confirm, follow it in the status bar',
+          acts: ['swap', 'send', 'receive', 'contacts'], asks: ['What is minimum received?', 'Why no swaps on this network?', 'What fees do I pay?'] };
+        case 'trading': return { lines: ['An agent swaps only if you turn on Can swap in its card.', 'Plans (DCA, rebalance, recurring payment) and orders (limit, take profit, stop loss) are approved by you once.', 'Every step still passes all rails, plus trading rails: slippage, position, volume, cooldown, pairs, drawdown stop, price guard.', 'They run while the wallet is unlocked, or during Run without me (up to 24 h).'],
+          flow: [['layers', 'Plan · order'], ['check', 'You approve once'], ['sliders', 'Each step: rails'], ['book', 'Report · P&L']], label: 'A plan or order is approved once, each step passes the rails, the report shows the P&L',
+          acts: ['plans', 'agents'], asks: ['What is Run without me?', 'What are plans and orders?', 'Can an agent trade?'] };
+        case 'safety': return { lines: ['Recovery phrase on paper, never in a chat or a site. Tide Wallet never asks for it.', 'Auto-lock after 5 to 60 minutes; the wallet also locks when the browser closes.', 'Mainnets move real funds: start small.', 'Stop all agents pauses every agent and cancels waiting requests.'],
+          flow: [['lock', 'Phrase on paper'], ['gear', 'Auto-lock'], ['sliders', 'Tight rails'], ['close', 'Stop all']], label: 'Keep the phrase on paper, use auto-lock, give agents tight rails, Stop all when in doubt',
+          acts: [REALMODE && S.state.backedUp === false ? 'backup' : 'settings', 'chat_settings'], asks: ['How do I back up my recovery phrase?', 'How does auto-lock work?', 'What does the chat send to the server?'] };
+        case 'builders': return { lines: ['An agent is a web page (https or localhost). After the owner connects its site, it calls window.tide.', 'tide_connect, tide_info, tide_check (a dry run that writes nothing), tide_propose, tide_swap, tide_status; trading: tide_plan, tide_order, tide_report.', 'SDK @tidewallet/agent, a local bridge for Node or Python, and an MCP server for LLM agents.', 'Each site sees only its own agent. Keys never leave the wallet.'],
+          flow: [['globe', 'Your page'], ['chat', 'window.tide'], ['layers', 'Owner\'s rails'], ['check', 'Answer']], label: 'Your page calls window.tide, the owner\'s rails decide, the page gets allowed, waits or refused',
+          acts: ['docs', 'sites'], asks: ['How do I start an agent?', 'What are the five rails?', 'Can an agent trade?'] };
+      }
+      return null;
+    }
+    // tips that follow the wallet's state (no agents, real funds, test network, backup)
+    function guideTips(t) {
+      var tips = [], main = hasMainFunds();
+      if ((t === 'start' || t === 'agents') && noAgentsYet()) tips.push(['spark', 'No agents yet. Watch a test agent first, then connect your first one.', t === 'start' ? ['watch_demo', 'connect_site'] : null, 'no-agents']);
+      if ((t === 'start' || t === 'agents' || t === 'safety') && main) tips.push(['info', 'You hold real funds on a mainnet. Start any agent small: a low daily line and a low ask-above.', null, 'start-small']);
+      if (t === 'start' && canFaucet() && !main && onTestView()) tips.push(['drop', 'On a test network test ETH is free: Get test ETH opens a faucet page.', ['faucet'], 'faucet']);
+      if (t === 'start' && REALMODE && S.state.backedUp === false) tips.push(['lock', 'Your recovery phrase is not backed up yet.', ['backup'], 'backup']);
+      return tips;
+    }
+    var guideSt = typeof WeakMap === 'function' ? new WeakMap() : null;
+    function vGuide(v) {
+      var g = guideSt && guideSt.get(v);
+      if (!g) { g = { topic: GUIDE_T.indexOf(v.topic) >= 0 ? v.topic : 'start', key: uid('g') }; if (guideSt) guideSt.set(v, g); }
+      var panelId = uid('gp'), tablist = h('div', { class: 'tw-gtabs', role: 'tablist', 'aria-label': 'Guide topics', 'data-tw': 'v-guide-tabs' }), panel = h('div', { class: 'tw-gpanel', role: 'tabpanel', id: panelId, tabindex: '0', 'data-tw': 'v-guide-panel' });
+      var tabs = GUIDE_T.map(function (t) {
+        var b = h('button', { type: 'button', role: 'tab', class: 'tw-gtab', id: panelId + '-' + t, 'aria-controls': panelId, 'data-tw': 'v-guide-tab', 'data-topic': t, 'data-key': g.key + '-tab-' + t, text: GUIDE_LBL[t] });
+        b.addEventListener('click', function () { pick(t, false); });
+        b.addEventListener('keydown', function (e) {
+          var i = GUIDE_T.indexOf(t), j = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? GUIDE_T.length - 1 : null;
+          if (j == null) return; e.preventDefault(); pick(GUIDE_T[(j + GUIDE_T.length) % GUIDE_T.length], true);
+        });
+        return b;
+      });
+      tablist.replaceChildren.apply(tablist, tabs);
+      function pick(t, focus) {
+        g.topic = t; paint();
+        var b = tabs[GUIDE_T.indexOf(t)]; if (focus) b.focus();
+        try { b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) { /* */ }
+        say(GUIDE_LBL[t]);
+      }
+      function paint() {
+        var t = g.topic, d = guideDef(t);
+        tabs.forEach(function (b, i) { var on = GUIDE_T[i] === t; b.setAttribute('aria-selected', on ? 'true' : 'false'); b.tabIndex = on ? 0 : -1; b.classList.toggle('is-on', on); });
+        panel.setAttribute('aria-labelledby', panelId + '-' + t); panel.setAttribute('data-topic', t);
+        var body = d.steps ? h('ol', { class: 'tw-gsteps', 'data-tw': 'v-guide-steps' }, d.steps.map(function (s, i) { return h('li', {}, [h('span', { class: 'tw-vstep-n', 'aria-hidden': 'true', text: String(i + 1) }), h('span', { text: s })]); }))
+          : h('ul', { class: 'tw-glines', 'data-tw': 'v-guide-lines' }, d.lines.map(function (s) { return h('li', { text: s }); }));
+        var tips = guideTips(t).map(function (x) {
+          var bs = x[2] ? gActs(x[2], g.key + '-tip-' + x[3]) : [];
+          return h('div', { class: 'tw-gtip', 'data-tw': 'v-guide-tip', 'data-tip': x[3] }, [h('i', { class: 'tw-gtip-ic', 'aria-hidden': 'true' }, icon(x[0])), h('span', { text: x[1] }), bs.length ? h('div', { class: 'tw-row-btns tw-vacts' }, bs) : null]);
+        });
+        var acts = gActs(d.acts, g.key + '-act');
+        var asks = h('div', { class: 'tw-gasks', role: 'group', 'aria-label': 'Example questions', 'data-tw': 'v-guide-asks' }, [h('span', { class: 'tw-k', text: 'Try asking' })].concat(d.asks.map(function (q, i) {
+          return h('button', { type: 'button', class: 'tw-gask', 'data-tw': 'v-guide-ask', 'data-key': g.key + '-ask-' + t + '-' + i, onclick: function () { chatAskLocal(q); } }, h('span', { text: q }));
+        })));
+        rc(panel, gFlow(d.flow, d.outs || null, d.label), body, tips.length ? h('div', { class: 'tw-gtips' }, tips) : null, acts.length ? h('div', { class: 'tw-row-btns tw-vacts tw-gacts', 'data-tw': 'v-guide-acts' }, acts) : null, asks);
+      }
+      paint();
+      return vwrap('show_guide', 'help', 'Guide', [tablist, panel], null, h('span', { class: 'tw-vw-sub', text: 'answered on this device' }));
+    }
+    // ---- "Watch a test agent": plays the engine's answer (api.simulateAgent: a throwaway sample agent, nothing signed, sent or saved) step by step ----
+    var simSt = typeof WeakMap === 'function' ? new WeakMap() : null;
+    var SIM_RAIL = { 'switch': 'On/off', chart: 'Allowed list', sounding: 'Price check', buoy: 'Spending limits', lighthouse: 'Asks you' };
+    var SIM_RAIL_IC = { 'switch': 'light', chart: 'book', sounding: 'search', buoy: 'sliders', lighthouse: 'bell' };
+    function d$(n) { var x = Math.round(Number(n || 0) * 100) / 100; return '$' + (x % 1 ? x.toFixed(2) : String(x)); }
+    function simFrames(s) {                                                 // the frames of one payment: appear, light each rail, (ask, answer), verdict
+      var last = s.verdict === 'refused' ? RAILS5.indexOf(s.rail) + 1 : 5, f = [{ lit: 0 }];
+      for (var k = 1; k <= last; k++) f.push({ lit: k });
+      if (s.verdict === 'needs_approval') { f.push({ lit: 5, ask: true }); f.push({ lit: 5, answered: true }); }
+      f.push({ lit: last, verdict: true });
+      return f;
+    }
+    function simWhy(s, A) {
+      if (s.verdict === 'allowed') return 'Within every limit and not above ' + d$(A.approveAbove) + ', so it did not need to ask you.';
+      if (s.verdict === 'needs_approval') {
+        if (s.approved) return 'Waited for you: above ' + d$(A.approveAbove) + ' it asks first. Approved in the simulation, so it was paid.';
+        if (s.result === 'cancelled') return 'Waited for you: above ' + d$(A.approveAbove) + ' it asks first. You cancelled it, so nothing was paid.';
+        return 'Approved, but the lines were checked again on approval: ' + (s.message || 'refused') + '. Not paid.';
+      }
+      switch (s.code) {
+        case 'UNKNOWN_ADDRESS': return 'This address is not on its allowed list, so the money never leaves. Nothing was paid.';
+        case 'PER_TX_LIMIT': return d$(s.amount) + ' is above the ' + d$(A.perTxLimit) + ' per-payment limit. Nothing was paid.';
+        case 'LINE_REACHED': return d$(s.spentBefore) + ' already spent + ' + d$(s.amount) + ' = ' + d$(s.spentBefore + s.amount) + ' would cross the ' + d$(A.dailyLine) + ' daily line, so it is refused whole, before it could ask you.';
+      }
+      return 'Refused at ' + (SIM_RAIL[s.rail] || s.rail) + ': ' + (s.message || '') + ' Nothing was paid.';
+    }
+    function simShort(s) { return s.verdict === 'allowed' ? 'Paid' : s.verdict === 'needs_approval' ? (s.approved ? 'Waited · approved' : s.result === 'cancelled' ? 'Waited · cancelled' : 'Refused on approval') : 'Refused · ' + (SIM_RAIL[s.rail] || s.rail); }
+    function simTone(s) { return s.verdict === 'allowed' || s.approved ? 'ok' : s.verdict === 'needs_approval' && s.result === 'cancelled' ? 'wait' : 'bad'; }
+    function vAgentDemo(v) {
+      var s = simSt && simSt.get(v);
+      if (!s) { s = { cfg: { dailyLine: v.dailyLine, perTxLimit: v.perTxLimit, approveAbove: v.approveAbove }, res: null, err: null, loading: false, step: 0, frame: 0, playing: true, timer: 0, form: false, key: uid('sim'), said: '' }; if (simSt) simSt.set(v, s); }
+      var title = 'Watch a test agent';
+      if (typeof api.simulateAgent !== 'function') return vwrap('show_agent_demo', 'agent', title, [vnote('The test agent is not available in this build.', 'v-missing')]);
+      var body = h('div', { class: 'tw-sim-body', 'data-tw': 'v-sim-body' }), live = h('span', { class: 'tw-sr', 'aria-live': 'polite', 'data-tw': 'v-sim-live' });
+      var playB = btn('Pause', function () { s.playing = !s.playing; if (s.playing && simDone()) { s.step = 0; s.frame = 0; } paint(); sched(); say(s.playing ? 'Playing' : 'Paused'); }, 'is-small is-main');
+      playB.setAttribute('data-tw', 'v-sim-play'); playB.setAttribute('data-key', s.key + '-play');
+      var stepB = btn('Step', function () { s.playing = false; adv(); paint(); }, 'is-small'); stepB.setAttribute('data-tw', 'v-sim-step'); stepB.setAttribute('data-key', s.key + '-step');
+      var againB = btn('Replay', function () { s.step = 0; s.frame = 0; s.playing = true; s.said = ''; paint(); sched(); say('Replaying the simulation'); }, 'is-small'); againB.setAttribute('data-tw', 'v-sim-replay'); againB.setAttribute('data-key', s.key + '-replay');
+      var formBox = h('div', { class: 'tw-sim-form', 'data-tw': 'v-sim-form', hidden: !s.form });
+      var ownB = h('button', { type: 'button', class: 'tw-btn is-small tw-sim-own', 'aria-expanded': s.form ? 'true' : 'false', 'data-tw': 'v-sim-own', 'data-key': s.key + '-own', text: 'Try it with your own numbers' });
+      ownB.addEventListener('click', function () { s.form = !s.form; formBox.hidden = !s.form; ownB.setAttribute('aria-expanded', s.form ? 'true' : 'false'); if (s.form) { var f = formBox.querySelector('input'); if (f) f.focus(); } });
+      var A0 = s.res && s.res.agent ? s.res.agent : { dailyLine: s.cfg.dailyLine || 20, perTxLimit: s.cfg.perTxLimit || 10, approveAbove: s.cfg.approveAbove || 8 };
+      var fErr = h('div', { class: 'tw-hint is-bad', role: 'alert', 'data-tw': 'v-sim-form-err' });
+      function fIn(k, label) { var id = uid('sf'); return h('label', { class: 'tw-sim-field', for: id }, [h('span', { class: 'tw-k', text: label }), h('span', { class: 'tw-sim-in' }, [h('span', { 'aria-hidden': 'true', text: '$' }), h('input', { id: id, class: 'tw-in tw-mono', inputmode: 'decimal', value: String(A0[k]), 'data-tw': 'v-sim-in', 'data-k': k, 'aria-label': label + ' in USD' })])]); }
+      var runB = btn('Run the simulation', function () {
+        var cfg = {}, bad = null;
+        Array.prototype.forEach.call(formBox.querySelectorAll('input[data-k]'), function (i) { var n = Number(String(i.value).replace(',', '.')); if (!(n > 0) || n > 100000) bad = 'Each number: above 0, up to 100000.'; cfg[i.getAttribute('data-k')] = n; });
+        if (bad) { fErr.textContent = bad; return; } fErr.textContent = '';
+        s.cfg = cfg; s.res = null; s.err = null; s.step = 0; s.frame = 0; s.playing = true; s.said = ''; load(null); paint(); say('Running with your numbers');
+      }, 'is-small is-main'); runB.setAttribute('data-tw', 'v-sim-run'); runB.setAttribute('data-key', s.key + '-run');
+      rc(formBox, h('div', { class: 'tw-sim-fields' }, [fIn('dailyLine', 'Daily line'), fIn('perTxLimit', 'Per payment'), fIn('approveAbove', 'Ask you above')]), fErr, h('div', { class: 'tw-row-btns' }, [runB]));
+      var cta = h('div', { class: 'tw-row-btns tw-vacts', 'data-tw': 'v-sim-cta' });
+      var el = vwrap('show_agent_demo', 'agent', title, [h('div', { class: 'tw-sim-badge', 'data-tw': 'v-sim-badge' }, [h('i', { 'aria-hidden': 'true' }), h('span', { text: 'Simulation · nothing is sent' })]), body, live,
+        h('div', { class: 'tw-row-btns tw-sim-ctl', role: 'group', 'aria-label': 'Simulation controls' }, [playB, stepB, againB]), ownB, formBox, cta,
+        h('p', { class: 'tw-vdecide', 'data-tw': 'v-sim-safe', text: 'Runs the wallet\'s own rail engine on a throwaway sample agent. Nothing is signed or sent; your agents, balances and history do not change.' })]);
+      el.classList.add('tw-simcard'); s.el = el;
+      function simDone() { var st = s.res && s.res.steps; return !!st && s.step >= st.length - 1 && s.frame >= simFrames(st[st.length - 1]).length - 1; }
+      function load(payments) {
+        s.loading = true;
+        Promise.resolve(api.simulateAgent(s.cfg, payments || undefined)).then(function (r) { s.loading = false; if (r && r.ok && r.simulation) { s.res = r; s.err = null; } else s.err = plainErr(r); if (!dead) { s.paint(); s.sched(); } },
+          function () { s.loading = false; s.err = 'The simulation did not finish.'; if (!dead) s.paint(); });
+      }
+      function adv() {
+        var st = s.res && s.res.steps; if (!st) return;
+        var fr = simFrames(st[s.step]);
+        if (reduced()) { if (s.frame < fr.length - 1) s.frame = fr.length - 1; else if (s.step < st.length - 1) { s.step++; s.frame = simFrames(st[s.step]).length - 1; } else s.playing = false; return; }
+        if (fr[s.frame] && fr[s.frame].ask && s.playing) { answer(true); return; }   // play mode answers the ask with Approve, like a person would
+        if (s.frame < fr.length - 1) s.frame++; else if (s.step < st.length - 1) { s.step++; s.frame = 0; } else s.playing = false;
+      }
+      function answer(ok) {                                                 // Approve / Cancel in the simulation. Cancel reruns the rest without that payment (engine again)
+        var pv = s.res.payments[s.step];
+        if (pv && pv.approve === ok) { s.frame++; s.paint(); s.sched(); return; }   // the engine already answered this way
+        {
+          var pays = s.res.payments.map(function (p, i) { var q = { amount: p.amount, to: p.to, what: p.what, approve: p.approve }; if (i === s.step) q.approve = ok; return q; });
+          var keep = { step: s.step, frame: s.frame + 1 }; s.loading = true; paint();
+          Promise.resolve(api.simulateAgent(s.cfg, pays)).then(function (r) { s.loading = false; if (r && r.ok && r.simulation) { s.res = r; s.step = keep.step; s.frame = keep.frame; } else s.err = plainErr(r); if (!dead) { s.paint(); s.sched(); } }, function () { s.loading = false; s.err = 'The simulation did not finish.'; if (!dead) s.paint(); });
+        }
+      }
+      function sched() {
+        clearTimeout(s.timer); s.timer = 0;
+        if (!s.playing || !s.res || dead) return;
+        var st = s.res.steps[s.step], fr = simFrames(st)[s.frame] || {};
+        var ms = reduced() ? 2600 : fr.verdict ? 1700 : fr.ask ? 1800 : fr.answered ? 700 : fr.lit === 0 ? 800 : 420;
+        s.timer = setTimeout(function () { s.timer = 0; if (dead || !s.el || !s.el.isConnected) return; s.adv(); s.paint(); s.sched(); }, ms);   // always the newest drawing of this card
+      }
+      function paint() {
+        playB.textContent = s.playing ? 'Pause' : simDone() ? 'Play again' : 'Play'; playB.setAttribute('aria-pressed', s.playing ? 'true' : 'false');
+        stepB.disabled = !s.res || simDone();
+        if (s.err) { rc(body, h('div', { class: 'tw-err', role: 'alert', 'data-tw': 'v-sim-error', text: s.err })); return; }
+        if (!s.res) { rc(body, skel(2)); return; }
+        var R = s.res, A = R.agent, st = R.steps[s.step], fr = simFrames(st)[s.frame] || { lit: 0 }, n = R.steps.length;
+        var spent = fr.verdict || fr.answered ? st.spentAfter : st.spentBefore;
+        var head = h('div', { class: 'tw-sim-agent', 'data-tw': 'v-sim-agent' }, [h('b', { text: A.name + ' · ' + A.chainName }),
+          h('div', { class: 'tw-sim-rules' }, [['Daily line', d$(A.dailyLine)], ['Per payment', A.perTxLimit == null ? 'off' : d$(A.perTxLimit)], ['Asks above', d$(A.approveAbove)], ['Allowed', A.allowLabel]].map(function (x) { return h('span', { class: 'tw-sim-rule' }, [h('small', { text: x[0] }), h('b', { class: 'tw-mono', text: x[1] })]); }))]);
+        var p = A.dailyLine > 0 ? Math.min(1, spent / A.dailyLine) : 0;
+        var bar = h('div', { class: 'tw-vline' + (p >= 0.8 ? ' is-hot' : ''), 'data-tw': 'v-sim-spent' }, [h('span', { class: 'tw-k', text: 'Spent today (simulation)' }), h('span', { class: 'tw-mono', text: d$(spent) + ' / ' + d$(A.dailyLine) }),
+          h('span', { class: 'tw-vline-bar', role: 'progressbar', 'aria-label': 'Simulated spend of the daily line', 'aria-valuemin': '0', 'aria-valuemax': String(A.dailyLine), 'aria-valuenow': String(Math.min(spent, A.dailyLine)) }, h('i', { style: 'transform:scaleX(' + p.toFixed(3) + ')' }))]);
+        var pay = h('div', { class: 'tw-sim-pay', 'data-tw': 'v-sim-pay', 'data-step': String(s.step + 1) }, [h('span', { class: 'tw-k', text: 'Payment ' + (s.step + 1) + ' of ' + n }),
+          h('b', { text: d$(st.amount) + ' USDC → ' + st.toLabel }), h('small', { text: st.what })]);
+        var states = RAILS5.map(function (r, j) {
+          if (j >= fr.lit) return fr.verdict && st.verdict === 'refused' ? 'skip' : 'idle';
+          var x = st.states[j];
+          if (x === 'wait') return fr.answered || fr.verdict ? (st.approved ? 'pass' : 'fail') : 'wait';
+          return x;
+        });
+        var cur = Math.min(Math.max(fr.lit - 1, 0), 4);
+        var track = h('ol', { class: 'tw-simrail', 'data-tw': 'v-sim-rails', 'aria-label': 'Rail checks for this payment' }, [h('span', { class: 'tw-simrail-dot', 'aria-hidden': 'true', style: 'transform:translateX(' + (cur * 100) + '%)' + (fr.lit ? '' : ';opacity:0') }, h('i'))].concat(RAILS5.map(function (r, j) {
+          var x = states[j];
+          return h('li', { class: 'tw-simck is-' + x, 'data-rail': r, 'data-state': x }, [h('i', { class: 'tw-simck-ic', 'aria-hidden': 'true' }, icon(x === 'pass' ? 'check' : x === 'fail' ? 'close' : x === 'wait' ? 'bell' : SIM_RAIL_IC[r])), h('small', { text: SIM_RAIL[r] }),
+            h('span', { class: 'tw-sr', text: x === 'pass' ? ' passed' : x === 'fail' ? ' stopped here' : x === 'wait' ? ' waits for you' : x === 'skip' ? ' not reached' : ' not checked yet' })]);
+        })));
+        var kids = [head, bar, pay, track];
+        if (fr.ask) {
+          var apB = btn('Approve (simulation)', function () { answer(true); }, 'is-small is-main'); apB.setAttribute('data-tw', 'v-sim-approve'); apB.setAttribute('data-key', s.key + '-ap-' + s.step);
+          var cnB = btn('Cancel', function () { s.playing = false; answer(false); }, 'is-small'); cnB.setAttribute('data-tw', 'v-sim-cancel'); cnB.setAttribute('data-key', s.key + '-cn-' + s.step);
+          kids.push(h('div', { class: 'tw-sim-ask' + (s.playing && !reduced() ? ' is-auto' : ''), 'data-tw': 'v-sim-ask' }, [h('span', {}, [icon('bell'), h('b', { text: A.name + ' asks: pay ' + d$(st.amount) + ' to ' + A.allowLabel + '?' })]),
+            h('small', { text: s.playing ? 'In play mode the simulation approves it for you in a moment. Pause to choose yourself.' : 'Your choice changes only this simulation.' }), s.loading ? skel(1) : h('div', { class: 'tw-row-btns' }, [cnB, apB])]));
+        }
+        if (fr.verdict || fr.answered) kids.push(h('div', { class: 'tw-sim-verdict is-' + simTone(st), 'data-tw': 'v-sim-verdict', 'data-verdict': st.verdict, 'data-code': st.code || '', 'data-result': st.result || '' }, [h('b', { text: simShort(st) }), h('span', { text: simWhy(st, A) })]));
+        else if (fr.lit > 0 && !fr.ask) kids.push(h('p', { class: 'tw-sim-checking', 'data-tw': 'v-sim-checking', text: 'Checking ' + SIM_RAIL[RAILS5[cur]] + '…' }));
+        var tl = h('ol', { class: 'tw-sim-tl', 'data-tw': 'v-sim-steps', 'aria-label': 'All sample payments' }, R.steps.map(function (x, i) {
+          var shown = i < s.step || (i === s.step && (fr.verdict || simDone()));
+          return h('li', { class: 'tw-sim-tli' + (i === s.step ? ' is-cur' : '') + (shown ? ' is-' + simTone(x) : ''), 'data-tw': 'v-sim-tl', 'data-n': String(i + 1), 'aria-current': i === s.step ? 'step' : null }, [h('span', { class: 'tw-mono', text: d$(x.amount) }),
+            h('small', { text: x.to === 'unknown' ? 'unknown address' : A.allowLabel }), h('span', { class: 'tw-sim-tlv', text: shown ? simShort(x) : '—' })]);
+        }));
+        kids.push(tl);
+        rc.apply(null, [body].concat(kids));
+        el.setAttribute('data-step', String(s.step + 1)); el.setAttribute('data-frame', fr.verdict ? 'verdict' : fr.ask ? 'ask' : fr.answered ? 'answered' : 'lit-' + fr.lit);
+        if (fr.verdict) { var msg = 'Payment ' + (s.step + 1) + ' of ' + n + ', ' + d$(st.amount) + ': ' + simShort(st) + '. ' + simWhy(st, A); if (s.said !== msg) { s.said = msg; live.textContent = msg; } }
+        else if (fr.ask && s.said !== 'ask' + s.step) { s.said = 'ask' + s.step; live.textContent = A.name + ' waits for you: pay ' + d$(st.amount) + '?'; }
+        var done = simDone(), ra = h('button', { type: 'button', class: 'tw-btn is-small' + (done ? ' is-main' : ''), 'data-tw': 'v-sim-create', 'data-key': s.key + '-create', onclick: function () { go('newagent'); }, text: 'Create a real agent' });
+        var cs = h('button', { type: 'button', class: 'tw-btn is-small', 'data-tw': 'v-sim-connect', 'data-key': s.key + '-connect', onclick: openSite, text: 'Connect an agent site' });
+        rc(cta, cs, ra);
+      }
+      s.paint = paint; s.sched = sched; s.adv = adv;
+      if (!s.res && !s.loading && !s.err) load(null);
+      paint(); if (s.playing && s.res && !s.timer) sched();
+      return el;
+    }
     function renderView(v) {
       try {
         var el = v.type === 'show_activity' ? vActivity(v) : v.type === 'show_agent_status' ? vStatus(v) : v.type === 'show_agents_overview' ? vOverview(v) : v.type === 'show_agent_report' ? vReport(v)
-          : v.type === 'show_approvals' ? vApprovals(v) : v.type === 'show_balances' ? vBalances(v) : v.type === 'show_help' ? vHelp(v) : v.type === 'advise_approval' ? vAdvice(v) : v.type === 'show_rail_simulation' ? vSimulation(v) : v.type === 'show_refusal_explain' ? vRefusal(v) : v.type === 'show_agent_pnl' ? vPnl(v) : null;
+          : v.type === 'show_approvals' ? vApprovals(v) : v.type === 'show_balances' ? vBalances(v) : v.type === 'show_help' ? vHelp(v) : v.type === 'advise_approval' ? vAdvice(v) : v.type === 'show_rail_simulation' ? vSimulation(v) : v.type === 'show_refusal_explain' ? vRefusal(v) : v.type === 'show_agent_pnl' ? vPnl(v)
+          : v.type === 'show_guide' ? vGuide(v) : v.type === 'show_agent_demo' ? vAgentDemo(v) : v.type === 'show_actions' ? vActions(v) : v.type === 'show_replies' ? vReplies(v) : null;
         return el;
       } catch (e) { return vwrap(v.type || 'view', 'info', 'View', [vnote('This view could not be drawn.')]); }
     }
@@ -3532,6 +4467,10 @@
         case 'show_agents_overview': case 'show_approvals': return true;
         case 'show_balances': return v.chain == null || chains.some(function (c) { return c.id === v.chain; });
         case 'show_help': return HELP_T.indexOf(v.topic) >= 0;
+        case 'show_guide': return GUIDE_T.indexOf(v.topic) >= 0;
+        case 'show_agent_demo': return ['dailyLine', 'perTxLimit', 'approveAbove'].every(function (k) { return v[k] == null || (typeof v[k] === 'number' && v[k] > 0 && v[k] <= 100000); });
+        case 'show_actions': return Array.isArray(v.actions) && v.actions.length > 0 && v.actions.length <= 4 && v.actions.every(function (x) { return typeof x === 'string' && /^[a-z_]{2,20}$/.test(x); }) && (v.chain == null || chains.some(function (c) { return c.id === v.chain; }));
+        case 'show_replies': return Array.isArray(v.replies) && v.replies.length > 0 && v.replies.length <= 4 && v.replies.every(function (r) { return r && typeof r.label === 'string' && typeof r.text === 'string' && r.label.length > 0 && r.label.length <= 24 && r.text.length > 0 && r.text.length <= 60 && !/0x[0-9a-fA-F]{6,}|[<>]/.test(r.label + r.text); });
         case 'show_rail_simulation': return nm(v.agent) && (v.kind === 'pay' || v.kind === 'swap') && typeof v.amount === 'number' && v.amount > 0 && v.amount <= 1e9 && (v.chain == null || chains.some(function (c) { return c.id === v.chain; }))
           && (v.kind === 'swap' ? /^[\w.$+\-]{1,12}$/.test(String(v.from || 'USDC')) && (v.to == null || /^[\w.$+\-]{1,12}$/.test(String(v.to))) : ['unknown', 'allow_list', 'contact'].indexOf(v.recipient) >= 0 && (v.recipient !== 'contact' || nm(v.contact)));
         case 'show_refusal_explain': return typeof v.code === 'string' && Object.prototype.hasOwnProperty.call(RAIL_OF, v.code) && (v.agent == null || nm(v.agent)) && (v.actId == null || /^act-[A-Za-z0-9_-]{1,40}$/.test(v.actId));
@@ -3569,8 +4508,14 @@
         qchip('What\'s pending', function () { ed.textContent = 'What\'s pending?'; send(); }, 'quick-pending'),
         qchip('My agents', function () { ed.textContent = 'Show my agents'; send(); }, 'quick-agents'),
         qchip('Activity', function () { ed.textContent = 'Show my activity'; send(); }, 'quick-activity'),
-        qchip('Help', function () { ed.textContent = 'Help'; send(); }, 'quick-help')]);
-      function updQuick() { quickBar.hidden = !!(ed.textContent.trim() || ed.querySelector('[data-sym],[data-contact]')) || st.sending; }
+        qchip('Help', function () { send({ text: 'Help', localOnly: true }); }, 'quick-help')]);
+      // v7: while the wallet has no agents, one more chip: the test agent (a simulation, answered on the device)
+      var demoChip = qchip('Watch a test agent', function () { send({ text: 'Watch a test agent', localOnly: true }); }, 'quick-demo');
+      function updQuick() {
+        var want = noAgentsYet() && typeof api.simulateAgent === 'function';
+        if (want && !demoChip.isConnected) quickBar.appendChild(demoChip); else if (!want && demoChip.isConnected) demoChip.remove();
+        quickBar.hidden = !!(ed.textContent.trim() || ed.querySelector('[data-sym],[data-contact]')) || st.sending;
+      }
       // chat context: agent summary (no allowlist, sites or addresses) and contact names (no addresses)
       function agentsCtx() { return (S.agents || []).map(function (a) { return { name: a.name, paused: !!a.paused, killed: !!a.killed, spentToday: a.spentToday, spentWeek: a.spentWeek, spentMonth: a.spentMonth, dailyLine: a.dailyLine, weekLine: a.weekLine, monthLine: a.monthLine, perTxLimit: a.perTxLimit, approveAbove: a.approveAbove }; }); }
       function contactsCtx() { return (S.contacts || []).map(function (c) { return { name: c.name, chain: c.chain }; }); }
@@ -3619,9 +4564,9 @@
             confirmSheet({ title: 'Clear chat history?', ok: 'Clear', tw: 'chat-clear-sheet', text: 'Deletes ' + (n ? 'all ' + n + (n === 1 ? ' message' : ' messages') : 'the chat history') + ' on this device. Your ratings stay. This cannot be undone.',
               onOk: function () { return chatApi.clear(); }, done: function () { st.msgs = []; S.chatFresh = {}; draw(); toast('Chat history cleared'); later(function () { if (ed.isConnected) ed.focus(); }, 0); } });
           }, 'is-small is-danger'); clB.setAttribute('data-tw', 'chat-clear');
-          return [h('div', { class: 'tw-set-row' }, [h('span', { class: 'tw-li-main' }, [h('b', { text: 'Offline only' }), h('small', { id: hintId, text: 'Nothing leaves this device. Local answers still work.' })]), sw]),
+          return [st.modelFirst ? null : h('div', { class: 'tw-set-row' }, [h('span', { class: 'tw-li-main' }, [h('b', { text: 'Offline only' }), h('small', { id: hintId, text: 'Nothing leaves this device. Local answers still work.' })]), sw]),
             h('div', { class: 'tw-set-row' }, [h('span', { class: 'tw-li-main' }, [h('b', { text: 'Your ratings' }), h('small', { text: 'Kept on this device. Export copies a JSON.' })]), exB]), out,
-            h('div', { class: 'tw-set-row' }, [h('span', { class: 'tw-li-main' }, [h('b', { text: 'History' }), h('small', { text: 'Encrypted here · last 200 messages, 30 days.' })]), clB]), h('p', { class: 'tw-nfa', 'data-tw': 'chat-about', text: 'The chat suggests only: it never signs, never changes settings, never asks for your recovery phrase. Not financial advice.' })];
+            h('div', { class: 'tw-set-row' }, [h('span', { class: 'tw-li-main' }, [h('b', { text: 'History' }), h('small', { text: 'Encrypted here · last 200 messages, 30 days.' })]), clB]), h('p', { class: 'tw-nfa', 'data-tw': 'chat-about', text: 'The chat suggests only: it never signs, never changes settings, never asks for your recovery phrase.' })];
         });
       }
       // v6: an action card is alive only during this panel opening and no longer than 15 min; from history it is "stale", buttons disabled
@@ -3731,9 +4676,9 @@
         Array.prototype.forEach.call(digestBox.querySelectorAll('[data-tw=dg-timer][data-until]'), function (e) { var left = +e.getAttribute('data-until') - Date.now(); e.textContent = left > 0 ? leftTxt(left) + dgT(' left', '') : dgT('ended', 'истекло'); });
       }, 1000);
       function digestReady() { return !!S.agents && !!S.acts; }
-      function holdings() { return S.bal && S.bal.assets ? S.bal.assets.filter(function (a) { return a.chain === st.chain && a.balance > 0; }).map(function (a) { return { symbol: a.symbol, amount: a.balance }; }) : []; }
+      function holdings() { return S.bal && S.bal.assets ? S.bal.assets.filter(function (a) { return a.chain === st.chain && a.balance > 0; }).map(function (a) { var pi = priceInfo(a.chain, a.symbol); return { symbol: a.symbol, amount: a.balance, priceUsd: pi ? pi.usd : null }; }) : []; }   // v8: priceUsd lets the chat turn "$5" into a coin amount (prices only, no addresses)
       function setMode() {
-        mode.textContent = st.offlineOnly ? 'offline only · nothing leaves this device' : st.online ? 'AI model via the Tide server · proposes only' : 'offline mode · proposes only';
+        mode.textContent = st.offlineOnly ? 'offline only · nothing leaves this device' : st.online ? 'AI model via the Tide server · proposes only' : st.modelFirst ? 'no assistant server in this build' : 'offline mode · proposes only';
         mode.classList.toggle('is-off', !st.online || !!st.offlineOnly); mode.classList.toggle('is-only', !!st.offlineOnly); mode.setAttribute('data-state', st.offlineOnly ? 'offline-only' : st.online ? 'online' : 'offline');
       }
       // ---- text with @SYMBOL shown as coin chips ----
@@ -3872,6 +4817,10 @@
         if (!me && m.offlineOnly) kids.push(h('span', { class: 'tw-chat-tag', 'data-tw': 'offline-only-tag', text: m.needsModel ? 'offline only · needs the model' : 'offline only · on this device' }));
         else if (!me && m.offline) kids.push(h('span', { class: 'tw-chat-tag', 'data-tw': 'offline-tag', text: 'offline mode' }));
         else if (!me && m.local) kids.push(h('span', { class: 'tw-chat-tag', 'data-tw': 'local-tag', text: 'on this device · instant' }));
+        else if (!me && m.failed) {                                       // v9: the model did not answer: no stand-in, a retry
+          var rt = h('button', { type: 'button', class: 'tw-btn is-small', 'data-tw': 'chat-retry', text: 'Try again', onclick: function () { if (!st.sending && m.retryText) send({ reply: m.retryText }); } });
+          kids.push(h('div', { class: 'tw-chat-failrow' }, [h('span', { class: 'tw-chat-tag is-fail', 'data-tw': 'failed-tag', text: 'not answered' }), m.retryText && st.online ? rt : null]));
+        }
         if (!me && m.proposal && !m.dismissed) kids.push(card(m));
         var vs = !me && Array.isArray(m.views) ? m.views.filter(viewOk).slice(0, 4).map(renderView).filter(Boolean) : [];
         if (vs.length) kids.push(h('div', { class: 'tw-vw-list', 'data-tw': 'views' }, vs));
@@ -3879,9 +4828,11 @@
       }
       function intro() {
         var ask = function (t) { return h('button', { type: 'button', class: 'tw-chip', 'data-tw': 'chat-try', onclick: function () { ed.textContent = t; send(); } }, h('span', { text: t })); };
+        // v7: Help (the guide) comes first, and the test agent while there are no agents: both answered on the device, nothing is sent
+        var loc = function (t, tw) { return h('button', { type: 'button', class: 'tw-chip is-local', 'data-tw': tw, onclick: function () { send({ text: t, localOnly: true }); } }, [icon(tw === 'chat-try-help' ? 'help' : 'agent'), h('span', { text: t })]); };
         var ct = (S.contacts || [])[0], ag = (S.agents || []).filter(function (a) { return !a.killed; })[0];
-        return h('div', { class: 'tw-msg is-bot', 'data-tw': 'chat-intro' }, [h('div', { class: 'tw-bubble is-bot' }, 'Ask about your wallet or agents. Type @ for a coin or a contact.'),
-          h('div', { class: 'tw-chips' }, [ask('What are the five rails?'), ask('swap 0.01 @' + nativeOf(st.chain) + ' to @USDC'), ct ? ask('send 1 USDC @' + ct.name) : null, ag ? ask((ag.paused ? 'resume ' : 'pause ') + ag.name) : null].filter(Boolean))]);
+        return h('div', { class: 'tw-msg is-bot', 'data-tw': 'chat-intro' }, [h('div', { class: 'tw-bubble is-bot' }, ag ? 'Ask about your wallet or agents. Type @ for a coin or a contact.' : 'New here? Start with Help: a short guide with buttons to the right screens. Or watch a test agent go through the rails. Both stay on this device.'),
+          h('div', { class: 'tw-chips' }, [loc('Help', 'chat-try-help'), !ag && typeof api.simulateAgent === 'function' ? loc('Watch a test agent', 'chat-try-demo') : null, ask('What are the five rails?'), ask('swap 0.01 @' + nativeOf(st.chain) + ' to @USDC'), ct ? ask('send 1 USDC @' + ct.name) : null, ag ? ask((ag.paused ? 'resume ' : 'pause ') + ag.name) : null].filter(Boolean))]);
       }
       // Keyed feed: each message is built once; live ones (with views and cards) are rebuilt only if their content
       // really changed (signature comparison without timers and time), and only that one node is replaced. A card with a send
@@ -3896,6 +4847,7 @@
       function busyTx(el) { var bt = el.querySelectorAll('[data-tw=tx][data-id]'); for (var i = 0; i < bt.length; i++) if (txActive(bt[i].getAttribute('data-id'))) return true; return false; }
       function patchFoot(oldEl, fresh) { var a = oldEl.querySelectorAll('.tw-vw-foot'), b = fresh.querySelectorAll('.tw-vw-foot'); for (var i = 0; i < a.length && i < b.length; i++) { if (a[i].textContent !== b[i].textContent) a[i].textContent = b[i].textContent; if (a[i].className !== b[i].className) a[i].className = b[i].className; } }
       function draw(stick) {
+        updQuick();
         if (st.msgs == null) { log.replaceChildren(skel(2)); return; }
         var near = body.scrollHeight - body.scrollTop - body.clientHeight < 80, ae = document.activeElement, fk = ae && log.contains(ae) ? ae.getAttribute('data-key') : null;
         // only the latest "what waits" in the feed is live; older answers freeze and do not compete with the new one
@@ -4034,21 +4986,22 @@
         noticeBox.replaceChildren(h('section', { class: 'tw-chat-notice', role: 'region', 'aria-labelledby': tid, 'data-tw': 'chat-notice' }, [
           h('b', { id: tid, text: 'Before your first message' }),
           h('p', { text: 'Messages and a short summary (no addresses or keys) go to an AI model provider via the Tide server.' }),
-          h('details', { class: 'tw-chat-notice-sub', 'data-tw': 'chat-notice-more' }, [h('summary', { text: 'What is sent?' }), h('span', { text: 'Coins with rounded amounts, agent names and limits. Never sent: addresses, recovery phrase, password, keys. Offline only keeps everything here; change it in chat settings.' })]),
-          h('div', { class: 'tw-chat-notice-acts' }, [ok, off])]));
+          h('details', { class: 'tw-chat-notice-sub', 'data-tw': 'chat-notice-more' }, [h('summary', { text: 'What is sent?' }), h('span', { text: 'Coins with rounded amounts, agent names and limits. Never sent: addresses, recovery phrase, password, keys.' + (st.modelFirst ? ' The quick buttons under the input answer on this device.' : ' Offline only keeps everything here; change it in chat settings.') })]),
+          h('div', { class: 'tw-chat-notice-acts' }, [ok, st.modelFirst ? null : off])]));
       }
       function send(extra) {
         if (st.sending) return;
-        if (needNotice()) {                                   // not agreed yet: nothing is sent, the text stays in the field
+        var lo = !!(extra && extra.localOnly && extra.text);                   // v7: Help, the test agent, guide example questions: answered here, nothing goes to the server
+        if (needNotice() && !lo) {                                   // not agreed yet: nothing is sent, the text stays in the field
           if (extra && extra.refusal) heldAsk = extra;
           drawNotice(); var nb = noticeBox.querySelector('.tw-chat-notice'); if (nb) { nb.classList.remove('is-pulse'); void nb.offsetWidth; nb.classList.add('is-pulse'); var b = nb.querySelector('[data-tw=chat-notice-ok]'); if (b) b.focus(); }
           say('Choose how the chat works first'); return;
         }
-        var s = extra && extra.refusal ? { text: 'Why was ' + (extra.refusal.agent || 'the agent') + ' refused (' + extra.refusal.code + ')?', mentions: [], refusal: extra.refusal } : serialize(); if (!s.text) { ed.focus(); return; }
+        var s = extra && extra.refusal ? { text: 'Why was ' + (extra.refusal.agent || 'the agent') + ' refused (' + extra.refusal.code + ')?', mentions: [], refusal: extra.refusal } : lo ? { text: String(extra.text).slice(0, 300), mentions: [] } : extra && typeof extra.reply === 'string' ? { text: extra.reply.slice(0, 300), mentions: [] } : serialize(); if (!s.text) { ed.focus(); return; }
         st.sending = true; sendB.disabled = true; sendB.classList.add('is-busy'); closePop();
         stg.ru = /[а-яё]/i.test(s.text); stg.list = []; stageOn('thinking');
         var temp = { id: 'tmp', role: 'user', text: s.text, ts: Date.now() };
-        st.msgs = (st.msgs || []).concat([temp]); ed.replaceChildren(); updQuick(); draw(); typing.hidden = false; requestAnimationFrame(function () { body.scrollTop = body.scrollHeight; });
+        st.msgs = (st.msgs || []).concat([temp]); if (!lo && !(extra && extra.reply)) ed.replaceChildren(); updQuick(); draw(); typing.hidden = false; requestAnimationFrame(function () { body.scrollTop = body.scrollHeight; });
         // stream: the answer text appears as it is generated (msg-stream bubble), the card comes with the final answer
         var sb = null, offDelta = typeof chatApi.onDelta === 'function' ? chatApi.onDelta(function (t) {
           if (dead || !st.sending) return;
@@ -4057,18 +5010,21 @@
         }) : null;
         var offStage = typeof chatApi.onStage === 'function' ? chatApi.onStage(function (k) { if (!dead && st.sending) stageOn(k); }) : null;
         function endStream() { if (typeof offStage === 'function') { try { offStage(); } catch (e) { /* */ } } offStage = null; if (typeof offDelta === 'function') { try { offDelta(); } catch (e) { /* */ } } offDelta = null; if (st.streamEl) { st.streamEl.remove(); st.streamEl = null; } }
-        Promise.resolve(chatApi.send({ text: s.refusal ? '' : s.text, refusal: s.refusal || undefined, mentions: s.mentions, chain: st.chain, holdings: holdings(), agents: agentsCtx(), contacts: contactsCtx(), approvals: approvalsCtx(), activity: activityCtx(), accounts: accountsCtx() })).then(function (r) {
+        Promise.resolve(chatApi.send({ text: s.refusal ? '' : s.text, refusal: s.refusal || undefined, localOnly: lo || undefined, mentions: s.mentions, chain: st.chain, holdings: holdings(), agents: agentsCtx(), contacts: contactsCtx(), approvals: approvalsCtx(), activity: activityCtx(), accounts: accountsCtx() })).then(function (r) {
           endStream(); if (dead) return; typing.hidden = true;
           st.msgs = st.msgs.filter(function (x) { return x !== temp; });
-          if (r && r.ok) { st.msgs.push(r.user, r.reply); if (r.reply && r.reply.proposal) S.chatFresh[r.reply.id] = 1; if (r.offline && st.online && !st.offlineOnly) mode.textContent = 'server unreachable: offline mode · proposes only'; say(r.reply.proposal ? ({ agent: 'Agent card ready', send: 'Send card ready', rail: 'Rail change card ready', stop_all: 'Stop all card ready' }[r.reply.proposal.type] || 'Swap card ready') : r.reply.views && r.reply.views.length ? 'Answer ready, with ' + r.reply.views.length + (r.reply.views.length === 1 ? ' view' : ' views') : 'Answer ready'); }
+          if (r && r.ok) { st.msgs.push(r.user, r.reply); if (r.reply && r.reply.proposal) S.chatFresh[r.reply.id] = 1; if (r.offline && st.online && !st.offlineOnly && !st.modelFirst) mode.textContent = 'server unreachable: offline mode · proposes only'; say(r.reply.proposal ? ({ agent: 'Agent card ready', send: 'Send card ready', rail: 'Rail change card ready', stop_all: 'Stop all card ready' }[r.reply.proposal.type] || 'Swap card ready') : r.reply.views && r.reply.views.length ? 'Answer ready, with ' + r.reply.views.length + (r.reply.views.length === 1 ? ' view' : ' views') : 'Answer ready'); }
           else { st.msgs.push(temp, { id: 'err-' + Date.now(), role: 'assistant', text: plainErr(r), ts: Date.now(), offline: true }); }
           draw();
         }, function () { endStream(); typing.hidden = true; st.msgs = st.msgs.filter(function (x) { return x !== temp; }).concat([temp, { id: 'err', role: 'assistant', text: 'Something went wrong. Try again.', ts: Date.now() }]); draw(); })
           .then(function () { st.sending = false; sendB.disabled = false; sendB.classList.remove('is-busy'); updQuick(); if (!dead && ed.isConnected) ed.focus(); });
       }
-      S.chatAsk = function (r) { if (!dead && r) send({ refusal: r }); };   // v5: "why refused?" from the history table in chat
+      S.chatAsk = function (r) { if (!dead && r) send({ refusal: r }); };
+      S.chatSay = function (t) { if (!dead && t) send({ text: t, localOnly: true }); };   // v7: guide buttons and example questions
+      S.chatReply = function (t) { if (!dead && t && !st.sending) send({ reply: String(t) }); };   // v8: quick-reply chips (show_replies): the text goes as the person's own message
+      S.chatSettings = chatSettings;   // v5: "why refused?" from the history table in chat
       Promise.resolve(chatApi.history()).then(function (r) {
-        if (dead) return; st.online = !!(r && r.online); st.offlineOnly = !!(r && r.offlineOnly); st.noticeOk = !!(r && r.noticeOk); setMode(); drawNotice();
+        if (dead) return; st.online = !!(r && r.online); st.offlineOnly = !!(r && r.offlineOnly); st.modelFirst = !!(r && r.modelFirst); st.noticeOk = !!(r && r.noticeOk); setMode(); drawNotice();
         st.msgs = r && Array.isArray(r.messages) ? r.messages : []; draw();
         if (digestReady()) askDigest(); else later(function () { if (!dg.asked) askDigest(); }, 2500);   // digest: when wallet data is in place
         var ask = S.params && S.params.refusal; if (ask) { S.params.refusal = null; send({ refusal: ask }); }   // opened from history: the question is sent automatically
@@ -4076,7 +5032,7 @@
       setMode();
       var netRow = h('div', { class: 'tw-net tw-chat-net' }, [netChip('Network', function () { return st.chain; }, function (id) { st.chain = id; closePop(); draw(); }), mode]);
       add(v, [head('Chat', null, setB), netRow, digestBox, log,
-        h('div', { class: 'tw-chat-bar' }, [noticeBox, pop, quickBar, h('div', { class: 'tw-chat-box' }, [ed, sendB]), h('p', { class: 'tw-nfa tw-chat-hint', 'data-tw': 'chat-hint', title: 'It never signs, never changes settings and never asks for your recovery phrase. Not financial advice.', text: 'Suggests only · you confirm' })])]);
+        h('div', { class: 'tw-chat-bar' }, [noticeBox, pop, quickBar, h('div', { class: 'tw-chat-box' }, [ed, sendB]), h('p', { class: 'tw-nfa tw-chat-hint', 'data-tw': 'chat-hint', title: 'It never signs, never changes settings and never asks for your recovery phrase.', text: 'Suggests only · you confirm' })])]);
       draw(); later(function () { ed.focus(); }, 30);
       S.onData = function (k) {
         if (k === 'bal' || k === 'tokens' || k === 'agents' || k === 'contacts' || k === 'acts' || k === 'approvals' || k === 'wallets') drawSoon();
@@ -4085,7 +5041,7 @@
       return v;
     }
 
-    var VIEWS = { home: viewHome, swap: viewSwap, bridge: viewBridge, bridgestatus: viewBridgeStatus, send: viewSend, receive: viewReceive, buy: viewBuy, agent: viewAgent, newagent: viewNewAgent, inbox: viewInbox, plans: viewPlans, settings: viewSettings, chat: viewChat,
+    var VIEWS = { hub: viewHub, tx: viewTx, token: viewToken, home: viewHome, swap: viewSwap, bridge: viewBridge, bridgestatus: viewBridgeStatus, send: viewSend, receive: viewReceive, buy: viewBuy, agent: viewAgent, newagent: viewNewAgent, inbox: viewInbox, plans: viewPlans, settings: viewSettings, chat: viewChat,
       menu: viewMenu, contacts: viewContacts, sites: viewSites, agents: viewAgentList, activity: viewActivity, networks: viewNetworks, support: viewSupport, about: viewAbout };
 
     if (opts && typeof opts.view === 'string' && VIEWS[opts.view] && opts.view !== 'home') { S.view = opts.view; S.params = opts.params && typeof opts.params === 'object' ? opts.params : {}; }
@@ -4121,6 +5077,7 @@
       current = createApp(el, api, opts || {}); return current.handle;
     },
     unmount: function () { if (current) { current.destroy(); current = null; } },
-    explainTx: explainTx                                                  // v5: pure transaction breakdown function (tests)
+    explainTx: explainTx,                                                 // v5: pure transaction breakdown function (tests)
+    amountUnits: { usdToCoin: usdToCoin, coinToUsd: coinToUsd, floorDec: floorDec }   // v0.2.2: dollar input conversion (tests)
   };
 })(typeof window !== 'undefined' ? window : this);

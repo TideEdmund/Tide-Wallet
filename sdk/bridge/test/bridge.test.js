@@ -205,3 +205,13 @@ test('idempotency journal: inflight at a crash becomes unknown; inflight/unknown
   const J3 = openIdemJournal(f, { now: () => t, keepMs: 1000 });
   assert.equal(J3.get('d3'), undefined, 'old done entries expire'); assert.ok(J3.get('a') && J3.get('u'), 'unknown entries are kept whatever their age'); assert.ok(J3.get('x'));
 });
+
+test('idempotency journal fails closed: unreadable or unwritable journal refuses to start a money op', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tb-idem-'));
+  const bad = path.join(dir, 'idem.json'); fs.writeFileSync(bad, '{ not json');
+  assert.equal(openIdemJournal(bad).start('k', 'fp'), null, 'corrupt journal -> no start');
+  const blocker = path.join(dir, 'file'); fs.writeFileSync(blocker, 'x');
+  assert.equal(openIdemJournal(path.join(blocker, 'idem.json')).start('k', 'fp'), null, 'unwritable journal -> no start');
+  const j = openIdemJournal(path.join(dir, 'fresh', 'idem.json'));
+  assert.ok(j.start('k', 'fp'), 'missing file is fine'); assert.equal(j.get('k').state, 'inflight');
+});

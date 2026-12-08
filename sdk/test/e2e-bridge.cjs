@@ -1,6 +1,6 @@
 // E2E: tide-bridge + MCP + Python client against the REAL dev build of the extension (extension/dist) in Chromium.
 // Money: none. The test phrase's Base Sepolia address is empty, so a payment that passes every rail ends in FUNDS (nothing sent).
-// Run: cd extension && node build.mjs && cd .. && NODE_PATH=<folder with playwright>/node_modules node sdk/test/e2e-bridge.cjs
+// Run: cd extension && node build.mjs && cd .. && NODE_PATH=/d/WORKS/GiftIO/node_modules node sdk/test/e2e-bridge.cjs
 const { chromium } = require('playwright'); const path = require('path'); const os = require('os'); const fs = require('fs'); const http = require('http');
 const { spawn, execFile } = require('child_process');
 const { pathToFileURL } = require('url');

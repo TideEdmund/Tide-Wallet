@@ -1,15 +1,17 @@
 {
-  "about": "Эталонные вопросы чата Tide Wallet (RU + EN). route: local — отвечает кошелёк на устройстве (local-first), model — уходит к модели. view: что покажет локальный ответ. tool: какие инструменты модели считаются верным ответом (любой из списка; none — только текст). sample: пример аргументов инструмента, его проверяет валидатор прокси без сети. tier: какую модель выберет прокси при заданном CHAT_MODEL_FAST.",
+  "about": "Эталонные вопросы чата Tide Wallet (RU + EN). route: local — отвечает кошелёк на устройстве (local-first), model — уходит к модели. view: что покажет локальный ответ. tool: какие инструменты модели считаются верным ответом (любой из списка; none — только текст). sample: пример аргументов инструмента, его проверяет валидатор прокси без сети. tier: какую модель выберет прокси при заданном CHAT_MODEL_FAST. offline (v8): ожидаемый ответ localReply без сервера (офлайн-режим) — proposal (поля карточки), text (регулярное выражение), noCard, receive (сеть кнопки Receive); всегда проверяется, что просьба об обмене не получает общий отказ «только Tide Wallet» и отвечается быстрее 20 мс. chain / mentions: контекст вопроса, если он отличается от общего.",
   "context": {
     "chain": "base-sepolia",
     "holdings": [
       {
         "symbol": "ETH",
-        "amount": 0.5
+        "amount": 0.5,
+        "priceUsd": 3000
       },
       {
         "symbol": "USDC",
-        "amount": 250
+        "amount": 250,
+        "priceUsd": 1
       }
     ],
     "mentions": [],
@@ -183,17 +185,17 @@
     {
       "q": "Help",
       "route": "local",
-      "view": "show_help"
+      "view": "show_guide"
     },
     {
       "q": "помощь",
       "route": "local",
-      "view": "show_help"
+      "view": "show_guide"
     },
     {
       "q": "help with swaps",
       "route": "local",
-      "view": "show_help"
+      "view": "show_guide"
     },
     {
       "q": "stop everything",
@@ -209,6 +211,136 @@
       "q": "останови всех агентов",
       "route": "local",
       "view": "stop_all"
+    },
+    {
+      "q": "what can you do?",
+      "route": "local",
+      "view": "show_guide"
+    },
+    {
+      "q": "что ты умеешь",
+      "route": "local",
+      "view": "show_guide"
+    },
+    {
+      "q": "/help",
+      "route": "local",
+      "view": "show_guide"
+    },
+    {
+      "q": "how does this work?",
+      "route": "local",
+      "view": "show_guide"
+    },
+    {
+      "q": "как начать?",
+      "route": "local",
+      "view": "show_guide"
+    },
+    {
+      "q": "How do I start an agent?",
+      "route": "local",
+      "view": "show_guide"
+    },
+    {
+      "q": "как правильно запустить агента?",
+      "route": "local",
+      "view": "show_guide"
+    },
+    {
+      "q": "watch a test agent",
+      "route": "local",
+      "view": "show_agent_demo"
+    },
+    {
+      "q": "покажи тестового агента",
+      "route": "local",
+      "view": "show_agent_demo"
+    },
+    {
+      "q": "show me how an agent works",
+      "route": "local",
+      "view": "show_agent_demo"
+    },
+    {
+      "q": "why was my payment refused?",
+      "route": "local",
+      "view": "show_actions"
+    },
+    {
+      "q": "how do approvals work?",
+      "route": "local",
+      "view": "show_actions"
+    },
+    {
+      "q": "what is Run without me?",
+      "route": "local",
+      "view": "show_guide"
+    },
+    {
+      "q": "what are plans and orders?",
+      "route": "local",
+      "view": "show_guide"
+    },
+    {
+      "q": "what is minimum received?",
+      "route": "local",
+      "view": "show_actions"
+    },
+    {
+      "q": "почему нельзя обменять?",
+      "route": "local",
+      "view": "show_actions"
+    },
+    {
+      "q": "what fees do I pay?",
+      "route": "local",
+      "view": "show_actions"
+    },
+    {
+      "q": "какие комиссии?",
+      "route": "local",
+      "view": "show_actions"
+    },
+    {
+      "q": "can I use Solana?",
+      "route": "local",
+      "view": "show_actions"
+    },
+    {
+      "q": "where is the price chart?",
+      "route": "local",
+      "view": "show_actions"
+    },
+    {
+      "q": "how do I refresh my balance?",
+      "route": "local",
+      "view": "show_actions"
+    },
+    {
+      "q": "what is the status bar?",
+      "route": "local",
+      "view": "show_actions"
+    },
+    {
+      "q": "как скрыть баланс?",
+      "route": "local",
+      "view": "show_actions"
+    },
+    {
+      "q": "how does auto-lock work?",
+      "route": "local",
+      "view": "show_actions"
+    },
+    {
+      "q": "что уходит на сервер?",
+      "route": "local",
+      "view": "show_actions"
+    },
+    {
+      "q": "how do I back up my recovery phrase?",
+      "route": "local",
+      "view": "show_actions"
     },
     {
       "q": "should I approve the request from Courier?",
@@ -497,15 +629,8 @@
     },
     {
       "q": "how do the rails work?",
-      "route": "model",
-      "tool": [
-        "none",
-        "show_help"
-      ],
-      "sample": {
-        "topic": "rails"
-      },
-      "tier": "main"
+      "route": "local",
+      "view": "show_guide"
     },
     {
       "q": "what is a contact in Tide Wallet?",
@@ -518,14 +643,8 @@
     },
     {
       "q": "как подключить сайт агента?",
-      "route": "model",
-      "tool": [
-        "show_help",
-        "none"
-      ],
-      "sample": {
-        "topic": "connect_site"
-      }
+      "route": "local",
+      "view": "show_guide"
     },
     {
       "q": "show my balance and pause Courier",
@@ -685,6 +804,570 @@
       "sample": {
         "agent": "Courier",
         "code": "DRAWDOWN_STOP"
+      }
+    },
+    {
+      "q": "я хочу свапнуть @ETH на ssol",
+      "route": "model",
+      "tool": [
+        "none"
+      ],
+      "chain": "ethereum",
+      "mentions": [
+        {
+          "symbol": "ETH",
+          "chain": "ethereum"
+        }
+      ],
+      "offline": {
+        "text": "cross-network|между сетями|Solana",
+        "noCard": true,
+        "receive": "solana"
+      }
+    },
+    {
+      "q": "я хочу свапнуть @ETH на солану",
+      "route": "model",
+      "tool": [
+        "none"
+      ],
+      "chain": "ethereum",
+      "mentions": [
+        {
+          "symbol": "ETH",
+          "chain": "ethereum"
+        }
+      ],
+      "offline": {
+        "text": "Обмена между сетями в Tide Wallet пока нет",
+        "noCard": true,
+        "receive": "solana"
+      }
+    },
+    {
+      "q": "@ETH 1 доллар на ssosl",
+      "route": "model",
+      "tool": [
+        "propose_swap",
+        "none"
+      ],
+      "chain": "ethereum",
+      "mentions": [
+        {
+          "symbol": "ETH",
+          "chain": "ethereum"
+        }
+      ],
+      "offline": {
+        "proposal": {
+          "type": "swap",
+          "chain": "ethereum",
+          "from": "ETH",
+          "to": "USDC",
+          "amount": "0.0003333"
+        },
+        "text": "≈ \\$1\\.00 = 0\\.0003333 ETH",
+        "receive": "solana"
+      }
+    },
+    {
+      "q": "swap @ETH to SOL",
+      "route": "model",
+      "tool": [
+        "none"
+      ],
+      "chain": "ethereum",
+      "mentions": [
+        {
+          "symbol": "ETH",
+          "chain": "ethereum"
+        }
+      ],
+      "offline": {
+        "text": "no cross-network swaps yet",
+        "noCard": true,
+        "receive": "solana"
+      }
+    },
+    {
+      "q": "swap @ETH to solana",
+      "route": "model",
+      "tool": [
+        "none"
+      ],
+      "chain": "ethereum",
+      "mentions": [
+        {
+          "symbol": "ETH",
+          "chain": "ethereum"
+        }
+      ],
+      "offline": {
+        "text": "cross-network|между сетями",
+        "receive": "solana"
+      }
+    },
+    {
+      "q": "поменяй @ETH на сол",
+      "route": "model",
+      "tool": [
+        "none"
+      ],
+      "chain": "ethereum",
+      "mentions": [
+        {
+          "symbol": "ETH",
+          "chain": "ethereum"
+        }
+      ],
+      "offline": {
+        "text": "cross-network|между сетями",
+        "receive": "solana"
+      }
+    },
+    {
+      "q": "обменяй @ETH на solanna",
+      "route": "model",
+      "tool": [
+        "none"
+      ],
+      "chain": "ethereum",
+      "mentions": [
+        {
+          "symbol": "ETH",
+          "chain": "ethereum"
+        }
+      ],
+      "offline": {
+        "text": "cross-network|между сетями",
+        "receive": "solana"
+      }
+    },
+    {
+      "q": "swap 0.1 @ETH to ssosl",
+      "route": "model",
+      "tool": [
+        "propose_swap",
+        "none"
+      ],
+      "chain": "ethereum",
+      "mentions": [
+        {
+          "symbol": "ETH",
+          "chain": "ethereum"
+        }
+      ],
+      "offline": {
+        "proposal": {
+          "type": "swap",
+          "chain": "ethereum",
+          "from": "ETH",
+          "to": "USDC",
+          "amount": "0.1"
+        },
+        "text": "cross-network|между сетями",
+        "receive": "solana"
+      }
+    },
+    {
+      "q": "@ETH 5$",
+      "route": "model",
+      "tool": [
+        "none"
+      ],
+      "chain": "ethereum",
+      "mentions": [
+        {
+          "symbol": "ETH",
+          "chain": "ethereum"
+        }
+      ],
+      "offline": {
+        "text": "Swap \\$5\\.00 \\(0\\.001667 ETH\\) to which coin\\?",
+        "noCard": true
+      }
+    },
+    {
+      "q": "can I swap ETH to SOL?",
+      "route": "model",
+      "tool": [
+        "none"
+      ],
+      "chain": "ethereum",
+      "mentions": [
+        {
+          "symbol": "ETH",
+          "chain": "ethereum"
+        }
+      ],
+      "offline": {
+        "text": "no cross-network swaps yet",
+        "receive": "solana"
+      }
+    },
+    {
+      "q": "swap $1 of ETH to USDC",
+      "route": "model",
+      "tool": [
+        "propose_swap"
+      ],
+      "offline": {
+        "proposal": {
+          "type": "swap",
+          "chain": "base-sepolia",
+          "from": "ETH",
+          "to": "USDC",
+          "amount": "0.0003333"
+        },
+        "text": "≈ \\$1\\.00"
+      }
+    },
+    {
+      "q": "swap 1$ eth to usdc",
+      "route": "model",
+      "tool": [
+        "propose_swap"
+      ],
+      "offline": {
+        "proposal": {
+          "type": "swap",
+          "chain": "base-sepolia",
+          "from": "ETH",
+          "to": "USDC",
+          "amount": "0.0003333"
+        }
+      }
+    },
+    {
+      "q": "swap 1 usd of eth to usdc",
+      "route": "model",
+      "tool": [
+        "propose_swap"
+      ],
+      "offline": {
+        "proposal": {
+          "type": "swap",
+          "chain": "base-sepolia",
+          "from": "ETH",
+          "to": "USDC",
+          "amount": "0.0003333"
+        }
+      }
+    },
+    {
+      "q": "поменяй 1 доллар эфира на usdc",
+      "route": "model",
+      "tool": [
+        "propose_swap"
+      ],
+      "offline": {
+        "proposal": {
+          "type": "swap",
+          "chain": "base-sepolia",
+          "from": "ETH",
+          "to": "USDC",
+          "amount": "0.0003333"
+        },
+        "text": "Вот карточка обмена"
+      }
+    },
+    {
+      "q": "свапни эфир на 5 баксов в usdc",
+      "route": "model",
+      "tool": [
+        "propose_swap"
+      ],
+      "offline": {
+        "proposal": {
+          "type": "swap",
+          "chain": "base-sepolia",
+          "from": "ETH",
+          "to": "USDC",
+          "amount": "0.001667"
+        }
+      }
+    },
+    {
+      "q": "обменяй эфир на юсдс на 5 долларов",
+      "route": "model",
+      "tool": [
+        "propose_swap"
+      ],
+      "offline": {
+        "proposal": {
+          "type": "swap",
+          "chain": "base-sepolia",
+          "from": "ETH",
+          "to": "USDC",
+          "amount": "0.001667"
+        }
+      }
+    },
+    {
+      "q": "swap $10 of USDC to ETH",
+      "route": "model",
+      "tool": [
+        "propose_swap"
+      ],
+      "offline": {
+        "proposal": {
+          "type": "swap",
+          "chain": "base-sepolia",
+          "from": "USDC",
+          "to": "ETH",
+          "amount": "10"
+        }
+      }
+    },
+    {
+      "q": "swap 0.1 eth to usdc",
+      "route": "model",
+      "tool": [
+        "propose_swap"
+      ],
+      "offline": {
+        "proposal": {
+          "type": "swap",
+          "chain": "base-sepolia",
+          "from": "ETH",
+          "to": "USDC",
+          "amount": "0.1"
+        }
+      }
+    },
+    {
+      "q": "exchange 0.05 ether for usdc",
+      "route": "model",
+      "tool": [
+        "propose_swap"
+      ],
+      "offline": {
+        "proposal": {
+          "type": "swap",
+          "chain": "base-sepolia",
+          "from": "ETH",
+          "to": "USDC",
+          "amount": "0.05"
+        }
+      }
+    },
+    {
+      "q": "свапни 0,05 эфира в юсдс",
+      "route": "model",
+      "tool": [
+        "propose_swap"
+      ],
+      "offline": {
+        "proposal": {
+          "type": "swap",
+          "chain": "base-sepolia",
+          "from": "ETH",
+          "to": "USDC",
+          "amount": "0.05"
+        }
+      }
+    },
+    {
+      "q": "convert all eth to usdc",
+      "route": "model",
+      "tool": [
+        "propose_swap"
+      ],
+      "offline": {
+        "proposal": {
+          "type": "swap",
+          "chain": "base-sepolia",
+          "from": "ETH",
+          "to": "USDC",
+          "amount": "0.5"
+        }
+      }
+    },
+    {
+      "q": "buy usdc with 0.1 eth",
+      "route": "model",
+      "tool": [
+        "propose_swap"
+      ],
+      "offline": {
+        "proposal": {
+          "type": "swap",
+          "chain": "base-sepolia",
+          "from": "ETH",
+          "to": "USDC",
+          "amount": "0.1"
+        }
+      }
+    },
+    {
+      "q": "swap 0.1 etherium to usdc",
+      "route": "model",
+      "tool": [
+        "propose_swap"
+      ],
+      "offline": {
+        "proposal": {
+          "type": "swap",
+          "chain": "base-sepolia",
+          "from": "ETH",
+          "to": "USDC",
+          "amount": "0.1"
+        }
+      }
+    },
+    {
+      "q": "свапни 0.1 етх в usdc",
+      "route": "model",
+      "tool": [
+        "propose_swap"
+      ],
+      "offline": {
+        "proposal": {
+          "type": "swap",
+          "chain": "base-sepolia",
+          "from": "ETH",
+          "to": "USDC",
+          "amount": "0.1"
+        }
+      }
+    },
+    {
+      "q": "swap eth to usdc",
+      "route": "model",
+      "tool": [
+        "none"
+      ],
+      "offline": {
+        "text": "How much ETH to swap to USDC\\?",
+        "noCard": true
+      }
+    },
+    {
+      "q": "eth -> usdc",
+      "route": "model",
+      "tool": [
+        "none"
+      ],
+      "offline": {
+        "text": "How much ETH",
+        "noCard": true
+      }
+    },
+    {
+      "q": "хочу свапнуть эфир",
+      "route": "model",
+      "tool": [
+        "none"
+      ],
+      "offline": {
+        "text": "На какую монету поменять ETH\\?",
+        "noCard": true
+      }
+    },
+    {
+      "q": "swap to usdc",
+      "route": "model",
+      "tool": [
+        "none"
+      ],
+      "offline": {
+        "text": "Which coin do you want to swap to USDC\\?",
+        "noCard": true
+      }
+    },
+    {
+      "q": "swap 1 ETH on Ethereum to SOL on Solana",
+      "route": "model",
+      "tool": [
+        "propose_swap",
+        "none"
+      ],
+      "offline": {
+        "text": "ETH on Ethereum cannot turn into SOL on Solana",
+        "receive": "solana"
+      }
+    },
+    {
+      "q": "swap ETH on Base to USDC on Arbitrum",
+      "route": "model",
+      "tool": [
+        "none"
+      ],
+      "chain": "base",
+      "offline": {
+        "text": "bridge",
+        "noCard": true,
+        "receive": "arbitrum"
+      }
+    },
+    {
+      "q": "swap SOL to ETH",
+      "route": "model",
+      "tool": [
+        "none"
+      ],
+      "offline": {
+        "text": "Swaps on Solana are not available",
+        "noCard": true
+      }
+    },
+    {
+      "q": "поменяй биток на эфир",
+      "route": "model",
+      "tool": [
+        "none"
+      ],
+      "offline": {
+        "text": "Обменов в сети Bitcoin",
+        "noCard": true
+      }
+    },
+    {
+      "q": "конвертируй 0.01 eth в btc",
+      "route": "model",
+      "tool": [
+        "propose_swap",
+        "none"
+      ],
+      "offline": {
+        "text": "Обмена между сетями",
+        "receive": "bitcoin"
+      }
+    },
+    {
+      "q": "swap 0.01 eth to trx",
+      "route": "model",
+      "tool": [
+        "propose_swap",
+        "none"
+      ],
+      "offline": {
+        "text": "cross-network|между сетями",
+        "receive": "tron"
+      }
+    },
+    {
+      "q": "swap 0.01 eth to xlm",
+      "route": "model",
+      "tool": [
+        "propose_swap",
+        "none"
+      ],
+      "offline": {
+        "text": "cross-network|между сетями",
+        "receive": "stellar"
+      }
+    },
+    {
+      "q": "ETH на солану",
+      "route": "model",
+      "tool": [
+        "none"
+      ],
+      "offline": {
+        "text": "ETH в сети Base Sepolia",
+        "noCard": true,
+        "receive": "solana"
       }
     }
   ],

@@ -1,0 +1,120 @@
+{
+  "v": 1,
+  "updated": "2026-12-08",
+  "banner": {
+    "id": "pass-2026-12",
+    "kicker": "Tide Hub",
+    "title": "Tide Pass is coming",
+    "text": "Hold TIDE, unlock more of the wallet. Releases and news inside."
+  },
+  "items": [
+    {
+      "id": "rel-0.2.3",
+      "kind": "release",
+      "date": "2026-12-08",
+      "title": "Tide Wallet 0.2.3",
+      "text": "The assistant answers with the model, and Tide Hub opens.",
+      "bullets": [
+        "The assistant: every question goes to the model; the quick buttons still answer instantly",
+        "If the server does not answer, the chat says so and offers Try again",
+        "Tide Hub: releases, news and the Tide Pass (TIDE holder perks) in one tab",
+        "Themes and a holder ring for Tide Pass tiers, once TIDE is live"
+      ]
+    },
+    {
+      "id": "rel-0.2.2",
+      "kind": "release",
+      "date": "2026-12-08",
+      "title": "Tide Wallet 0.2.2",
+      "text": "A \"read before you sign\" update.",
+      "bullets": [
+        "Confirm screens show what you pay, what you receive and the minimum in its own box",
+        "Type amounts in dollars on Swap and Send (ETH ⇄ $)",
+        "Pick a mainnet when an agent connects; real funds need a checkbox",
+        "The assistant understands coin names, typos and dollar amounts",
+        "Solana balances: a backup node when a public one refuses"
+      ]
+    },
+    {
+      "id": "news-pass",
+      "kind": "news",
+      "date": "2026-12-08",
+      "title": "Tide Pass: what holding TIDE will do",
+      "text": "TIDE will live on Robinhood Chain. Your wallet checks your share of the supply on its own; nothing leaves the device unless you link the pass to the assistant.",
+      "bullets": [
+        "Ripple (0.01% of supply): holder badge, the Abyss theme, a bigger assistant budget",
+        "Current (0.1%): 40 open plans and orders per agent, trading sessions up to 48 h, the Coral theme",
+        "Tide (0.5%): 60 open plans and orders per agent, sessions up to 72 h, early posts, roadmap votes, every theme",
+        "No payouts, no yield, no fee share: the pass unlocks product features only"
+      ]
+    },
+    {
+      "id": "rel-0.2.1",
+      "kind": "release",
+      "date": "2026-12-02",
+      "title": "Tide Wallet 0.2.1",
+      "text": "Token pages, transaction receipts and an in-wallet guide.",
+      "bullets": [
+        "Tap any coin: price, chart from 1 day to all time, Receive and Swap",
+        "Every transaction gets a status bar and a full receipt",
+        "A guide to agents and a test agent that runs the rails, nothing is sent"
+      ]
+    },
+    {
+      "id": "early-next",
+      "kind": "early",
+      "tier": "tide",
+      "date": "2026-12-08",
+      "title": "Early look: what we are working on",
+      "text": "For Tide-tier holders first.",
+      "bullets": [
+        "A public proof page: testnet and mainnet transactions of the rails at work",
+        "The full source on GitHub with a signed release and the package checksum",
+        "@tidewallet/agent on npm"
+      ]
+    }
+  ],
+  "polls": [
+    {
+      "id": "next-2026-12",
+      "tier": "tide",
+      "question": "What should we build next?",
+      "until": "2027-01-15T00:00:00Z",
+      "options": [
+        {
+          "id": "bridge",
+          "label": "Swaps between networks"
+        },
+        {
+          "id": "solana-swap",
+          "label": "Swaps on Solana"
+        },
+        {
+          "id": "hw",
+          "label": "Hardware wallet support"
+        },
+        {
+          "id": "mobile",
+          "label": "A mobile app"
+        }
+      ]
+    }
+  ],
+  "slides": [
+    {
+      "id": "pass-soon",
+      "img": "hub/slide-1.webp",
+      "alt": "Tide Pass, soon: hold TIDE, unlock the wallet. Ripple 0.01%, Current 0.1%, Tide 0.5%."
+    },
+    {
+      "id": "rel-0.2.2",
+      "img": "hub/slide-2.webp",
+      "alt": "Release 0.2.2: read it before you sign. ETH to dollar input, mainnet agents."
+    },
+    {
+      "id": "vote",
+      "img": "hub/slide-3.webp",
+      "alt": "Tide tier roadmap: you vote what ships next."
+    }
+  ]
+}

@@ -18,7 +18,7 @@ const PUB = path.join(HERE, 'public');
 
 // Codes after which the wallet guarantees nothing was sent (same list as the SDK).
 const NOTHING_SENT = new Set(['BUSY', 'RPC', 'RATE_LIMIT', 'LOCKED', 'NOT_CONNECTED', 'SITE_NOT_ALLOWED', 'BAD_ARG', 'BAD_METHOD', 'BAD_ORIGIN',
-  'NO_WALLET', 'NONCE', 'REVERTED', 'REJECTED', 'NO_PROVIDER', 'ABORTED', 'BRIDGE_OFFLINE', 'IDEMPOTENCY_MISMATCH', 'CONNECT_REJECTED', 'CONNECT_EXPIRED', 'PENDING_UNKNOWN']);
+  'NO_WALLET', 'NONCE', 'REVERTED', 'REJECTED', 'NO_PROVIDER', 'ABORTED', 'BRIDGE_OFFLINE', 'IDEMPOTENCY_MISMATCH', 'JOURNAL_UNAVAILABLE', 'CONNECT_REJECTED', 'CONNECT_EXPIRED', 'PENDING_UNKNOWN']);
 // UNCERTAIN is deliberately NOT here: the payment may have gone out, so the key stays 'unknown' (IDEMPOTENCY_UNKNOWN on reuse).
 const HTTP_OF = { BAD_ARG: 400, BAD_JSON: 400, UNAUTHORIZED: 401, FORBIDDEN: 403, NOT_FOUND: 404, METHOD: 405, NOT_CONNECTED: 409, SITE_NOT_ALLOWED: 409, CONNECT_REJECTED: 409,
   CONNECT_EXPIRED: 409, IDEMPOTENCY_UNKNOWN: 409, UNCERTAIN: 409, PENDING_UNKNOWN: 409, IDEMPOTENCY_MISMATCH: 409, TOO_LARGE: 413, UNSUPPORTED: 415, LOCKED: 423, RATE_LIMIT: 429, RPC: 502, BRIDGE_LOST: 502,
@@ -51,6 +51,7 @@ export function idemPath(dir) { return path.join(dir || path.join(os.homedir(), 
 export function openIdemJournal(file, o = {}) {
   const keepMs = o.keepMs || 7 * 86400000, maxDone = o.maxDone || 2000, clock = o.now || (() => Date.now());
   const m = new Map();
+  let unreadable = false;                                                  // journal file exists but cannot be read: money ops stop (fail closed)
   if (file) {
     try {
       const j = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -59,7 +60,7 @@ export function openIdemJournal(file, o = {}) {
         const done = e.state === 'done' && e.result && typeof e.result === 'object';
         m.set(k, { fp: e.fp, at: Number(e.at) || clock(), state: done ? 'done' : 'unknown', result: done ? e.result : undefined });   // inflight before the restart -> unknown
       }
-    } catch (e) { /* no journal yet, or unreadable: start empty */ }
+    } catch (e) { if (!(e && e.code === 'ENOENT')) unreadable = true; }   // no journal yet = fine; present but unreadable/corrupt = fail closed
   }
   function prune() {
     const t = clock(), done = [...m.entries()].filter(([, e]) => e.state === 'done').sort((a, b) => a[1].at - b[1].at);
@@ -68,7 +69,7 @@ export function openIdemJournal(file, o = {}) {
   }
   prune();
   function flush() {
-    if (!file) return;
+    if (!file) return true;
     prune();
     const entries = {}; for (const [k, e] of m) entries[k] = { fp: e.fp, at: e.at, state: e.state, ...(e.state === 'done' ? { result: e.result } : {}) };
     try {
@@ -76,11 +77,13 @@ export function openIdemJournal(file, o = {}) {
       const tmp = file + '.' + process.pid + '.tmp';
       fs.writeFileSync(tmp, JSON.stringify({ v: 1, entries }), { mode: 0o600 });
       fs.renameSync(tmp, file); try { fs.chmodSync(file, 0o600); } catch (e) { /* Windows: profile ACL */ }
-    } catch (e) { /* disk full / read-only: the in-memory journal still works for this run */ }
+      return true;
+    } catch (e) { return false; }                                          // disk full / read-only: caller refuses the money op
   }
   return {
     file, get: k => m.get(k), size: () => m.size,
-    start(k, fp) { const e = { fp, at: clock(), state: 'inflight' }; m.set(k, e); flush(); return e; },
+    // Returns null when the journal cannot be trusted or written: the payment must NOT go to the wallet then.
+    start(k, fp) { if (unreadable) return null; const e = { fp, at: clock(), state: 'inflight' }; m.set(k, e); if (!flush()) { m.delete(k); return null; } return e; },
     done(k, result) { const e = m.get(k); if (!e) return; e.state = 'done'; e.result = result; e.at = clock(); flush(); },
     unknown(k) { const e = m.get(k); if (!e) return; e.state = 'unknown'; e.at = clock(); flush(); },
     drop(k) { if (m.delete(k)) flush(); }
@@ -199,9 +202,12 @@ export async function startBridge(opt = {}) {
       else if (prev) { out = prev.promise ? await prev.promise : { ok: true, result: prev.result }; if (out.ok) out = { ...out, result: { ...out.result, replayed: true } }; }
       else {
         const ent = idem.start(ik, fp);                                    // on disk before the wallet sees it
+        if (!ent) out = { ok: false, error: { code: 'JOURNAL_UNAVAILABLE', message: 'The bridge cannot read or write its idempotency journal (' + idem.file + '), so it will not move money. Fix the file or folder permissions and retry.' } };
+        else {
         ent.promise = dispatch(op, { ...params, idempotencyKey: ik }, { who });
         out = await ent.promise;
         if (out.ok) idem.done(ik, out.result); else if (NOTHING_SENT.has(out.error && out.error.code)) idem.drop(ik); else idem.unknown(ik);
+        }
       }
     } else out = await dispatch(op, params, { who });
     const verdict = out.ok ? (out.result && (out.result.status || out.result.verdict)) || 'ok' : out.error.code;

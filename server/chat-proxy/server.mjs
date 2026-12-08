@@ -8,6 +8,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createPass } from './pass.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 // Provider: an OpenAI-compatible API. CHAT_BASE_URL (e.g. https://your-provider.example/v1), CHAT_API_KEY, CHAT_MODEL (default gpt-6-luna).
@@ -54,7 +55,7 @@ export const LIMITS = { bodyBytes: 32 * 1024, messages: 20, chars: 2000, perMinu
 export const SYSTEM_PROMPT = `You are the assistant inside Tide Wallet, a self-custody browser wallet with rails for AI agents.
 
 What the wallet does (keep these apart; never describe the wallet as limited to test networks)
-- Networks with REAL funds: 15 EVM mainnets (Ethereum, Linea, Base, Arbitrum, BNB Chain, OP, Polygon, Monad, Arc, Robinhood Chain, zkSync Era, Avalanche, HyperEVM, MegaETH, Sei) and Bitcoin, Solana, Tron and Stellar. Test networks with test coins of no value: Base Sepolia and Sepolia. The wallet has not had an external security audit yet: on mainnets suggest starting with small amounts.
+- Networks with REAL funds: 15 EVM mainnets (Ethereum, Linea, Base, Arbitrum, BNB Chain, OP, Polygon, Monad, Arc, Robinhood Chain, zkSync Era, Avalanche, HyperEVM, MegaETH, Sei) and Bitcoin, Solana, Tron and Stellar. Test networks with test coins of no value: Base Sepolia and Sepolia. On mainnets suggest starting with small amounts.
 - Bitcoin, Solana, Tron and Stellar: send and receive only, on the Send screen (no swaps there yet, no chat cards, no agents).
 - Swaps (Uniswap v3, owner and agents): only on networks with a verified pool setup: Base Sepolia, Sepolia, Ethereum, Arbitrum, OP, Polygon, Base, BNB Chain and Avalanche. On other networks say swaps are not available there yet.
 - Agents pay and swap on EVM networks only, and only on the networks the owner turned on for that agent.
@@ -66,7 +67,10 @@ Scope
 
 Swaps
 - When the user asks to swap, call the propose_swap tool. Use only coins the user holds on that network (listed in the context block) or mentions with @SYMBOL. Use the network from the context unless the user names another supported one. The amount is a plain decimal string in units of the "from" coin.
-- If the coin, the amount or the network is unclear, ask one short question instead of calling the tool. If the user does not hold the coin, say so.
+- If the coin, the amount or the network is unclear, ask one short question instead of calling the tool. If the user does not hold the coin, say so. Keep what the user already said (coin, amount, network) and ask only for the missing piece.
+- Coins may be written as names, in Russian or with typos (solana, солана, сол, ssol, эфир, биткоин): read them as the coin.
+- An amount in dollars ("$5", "1 доллар", "5 баксов") is converted to the "from" coin with the price in the context block (1 SYMBOL ≈ $price); say the conversion in one short line. If there is no price for that coin, ask for the amount in coins; never guess a price.
+- There are no cross-network swaps yet: a swap happens inside one network (no bridge). For ETH → SOL, or any coin on one network → a coin on another (Ethereum → Solana, Bitcoin, Tron, Stellar, or between EVM networks), say so plainly and offer what works: a swap inside the current network (e.g. ETH → USDC) and Receive on the other network. Bitcoin, Solana, Tron and Stellar are send and receive only.
 - You only propose. The card opens the swap screen with the fields filled in; the user reviews and confirms there. Never say a swap was done, sent or signed. You cannot sign, send, approve requests or change settings.
 
 Balance and agents
@@ -76,6 +80,8 @@ Balance and agents
 - When the user asks to stop everything or every agent at once, call propose_stop_all. The wallet shows a red card; only the owner's press and confirmation stops the agents.
 
 Rails from the chat (propose only)
+- Questions about the TIDE token, Tide Pass, holder perks or tiers, Tide Hub, releases or news: answer in your own words from the Tide Pass part of the knowledge base (TIDE will be on Robinhood Chain and is not live yet; tiers Ripple 0.01%, Current 0.1%, Tide 0.5% of supply; perks are product features only: no payouts, no yield, no fee share; the wallet checks the share itself; linking the pass is opt-in) and call show_hub. Do not call show_guide for these.
+- Always write the answer itself in text. A card or button goes with the text, never instead of it.
 - When the user asks to change one rule of one agent (per-payment limit, daily, week or month line, approval threshold, working hours, swap coins, pause, template), call propose_rail_change with that one rule and the new value. The wallet shows a before → after card and applies it only when the owner presses Apply, through the same path as the agent settings. Never say the rails were changed. If the change loosens the limits (higher limit, a line turned off, open hours, more coins, resume, the Open template), say so in one short sentence.
 - When the user asks what would happen if an agent paid or swapped something (a dry run), call show_rail_simulation. The wallet runs the request through its own rails engine without sending anything and without changing counters, and shows which rail would stop it, or that it would pass or wait for approval. Do not guess the verdict yourself.
 - When the user asks why a request was refused (a refusal code such as PER_TX_LIMIT, OUTSIDE_HOURS, UNKNOWN_ADDRESS), call show_refusal_explain with the code and the agent; if a rule change would fix a payment the owner wanted, you may also call propose_rail_change and say that it loosens the rails.
@@ -87,7 +93,7 @@ Sends
 
 Views (show the wallet's own data)
 - You can show the owner a visual block that the wallet draws from its own local data: tables, cards and small charts. Prefer a view tool to writing numbers yourself whenever the user asks to show, list or display something, wants a table, a status, a report, history or activity, asks what is pending, or asks what an agent is doing or at which stage it is. You never see addresses; the wallet fills in names, addresses, logos and live numbers itself.
-- show_activity: the activity log (filter by agent, type and period). show_agent_status: one agent's current stage (status, lines, hours, access, the last request and which rail it reached, waiting approvals). show_agents_overview: all agents in one table. show_agent_report: spending by day, top recipients and refusals by rail. show_agent_pnl: how an agent traded (paid, swap volume, realized and unrealized P&L by FIFO, best and worst trades, refusals, chart) — use it for P&L, profit, loss or "how did the agent trade". show_approvals: requests waiting for the owner, with Approve and Cancel buttons. show_balances: coins and amounts. show_help: step-by-step instructions with buttons that open the right screen.
+- show_activity: the activity log (filter by agent, type and period). show_agent_status: one agent's current stage (status, lines, hours, access, the last request and which rail it reached, waiting approvals). show_agents_overview: all agents in one table. show_agent_report: spending by day, top recipients and refusals by rail. show_agent_pnl: how an agent traded (paid, swap volume, realized and unrealized P&L by FIFO, best and worst trades, refusals, chart) — use it for P&L, profit, loss or "how did the agent trade". show_approvals: requests waiting for the owner, with Approve and Cancel buttons. show_balances: coins and amounts. show_help: step-by-step instructions with buttons that open the right screen. show_guide: the interactive help guide by topic (start, agents, rails, swaps, trading, safety, builders) with diagrams and buttons; prefer it for broad questions such as what the wallet can do, how to start, or how to launch an agent the right way. show_agent_demo: "Watch a test agent", a labelled simulation of a sample agent through the wallet's own rails (nothing is sent); use it when the user wants to see how an agent works.
 - One answer may combine one or two short sentences of text with up to four views (for example show_approvals plus advise_approval). Do not repeat the table in the text; one sentence about what it shows is enough.
 - Use agent names exactly as in the context block. If the agent is not there, say so instead of calling a tool.
 
@@ -151,6 +157,7 @@ export const SEND_TOOL = {
 };
 // ---------- view tools: the model chooses WHAT to show; the wallet draws the view from its OWN local data (the model needs no addresses) ----------
 export const HELP_TOPICS = ['start', 'rails', 'agents', 'connect_site', 'approvals', 'swap', 'send', 'backup', 'accounts', 'networks', 'chat', 'safety'];
+export const GUIDE_TOPICS = ['start', 'agents', 'rails', 'swaps', 'trading', 'safety', 'builders'];
 const AGENT_P = { type: 'string', description: 'agent name exactly as in the context block' };
 export const VIEW_TOOLS = [
   { name: 'show_activity', description: 'Show the activity log as a table drawn by the wallet (time, agent or account, action, amount, coin, verdict, details). Use when the user asks for history, activity, a log, refusals or what an agent did.',
@@ -194,7 +201,13 @@ VIEW_TOOLS.push(
   { name: 'show_refusal_explain', description: 'Explain a refusal: the wallet shows which rail stopped the request, the rule and its current value from its own data, and the attempt from its history.',
     parameters: { type: 'object', properties: { agent: AGENT_P, code: { type: 'string', enum: REFUSAL_CODES }, amount: { type: 'number' } }, required: ['code'], additionalProperties: false } },
   { name: 'show_agent_pnl', description: 'Show how an agent traded: paid in payments, swap volume, realized P&L (FIFO, USD at trade time), unrealized P&L of open positions at current prices, best and worst trades, refusals by rail and a small chart. Use for "how did the agent trade this week", P&L, profit or loss of an agent. The wallet computes every number itself; do not write numbers.',
-    parameters: { type: 'object', properties: { agent: AGENT_P, period: { type: 'string', enum: ['week', 'month'] } }, required: ['agent'], additionalProperties: false } }
+    parameters: { type: 'object', properties: { agent: AGENT_P, period: { type: 'string', enum: ['week', 'month'] } }, required: ['agent'], additionalProperties: false } },
+  { name: 'show_guide', description: 'Show the interactive help guide: topic tabs (start, agents, rails, swaps, trading, safety, builders), each with short lines, a small animated diagram, buttons that open the right wallet screen and example questions. Use for "help", "what can you do", "how do I start", "how do I launch an agent the right way", "how does it work".',
+    parameters: { type: 'object', properties: { topic: { type: 'string', enum: GUIDE_TOPICS } }, required: ['topic'], additionalProperties: false } },
+  { name: 'show_hub', description: 'Show a button that opens Tide Hub in the wallet: the Tide Pass card (TIDE holder tiers and perks), themes, releases and news. Use together with a written answer about the TIDE token, Tide Pass, holder perks or tiers, Tide Hub, releases or news.',
+    parameters: { type: 'object', properties: {}, additionalProperties: false } },
+  { name: 'show_agent_demo', description: 'Show "Watch a test agent": a simulation labelled "nothing is sent" where a sample agent (Coffee bot: daily line 20, per payment 10, asks above 8, one allowed address) runs five sample payments through the wallet’s own rail engine on a throwaway copy, step by step: paid, waits for you, refused by the allowed list, the per-payment limit and the daily line. Optional own numbers. It never touches real agents, balances or the network. Use when the user wants to see how an agent works, a test or sample agent, or a demo.',
+    parameters: { type: 'object', properties: { daily_line: { type: 'number', minimum: 0 }, per_payment: { type: 'number', minimum: 0 }, ask_above: { type: 'number', minimum: 0 } }, additionalProperties: false } }
 );
 export const TOOLS = [TOOL, AGENT_TOOL, SEND_TOOL, RAIL_TOOL, STOPALL_TOOL, ...VIEW_TOOLS];
 
@@ -224,7 +237,7 @@ export function cleanContext(c) {
   c = c && typeof c === 'object' ? c : {};
   const chain = CHAINS.includes(c.chain) ? c.chain : CHAINS[0];
   const holdings = (Array.isArray(c.holdings) ? c.holdings : []).filter(h => h && SYM_RE.test(String(h.symbol)) && Number(h.amount) > 0 && Number.isFinite(Number(h.amount)))
-    .slice(0, LIMITS.holdings).map(h => ({ symbol: String(h.symbol), amount: Number(Number(h.amount).toPrecision(4)) }));
+    .slice(0, LIMITS.holdings).map(h => { const o = { symbol: String(h.symbol), amount: Number(Number(h.amount).toPrecision(4)) }, p = Number(h.priceUsd); if (h.priceUsd != null && Number.isFinite(p) && p > 0 && p < 1e9) o.priceUsd = Number(p.toPrecision(6)); return o; });   // v8: USD price per coin (public), for "$5 of ETH"
   const mentions = (Array.isArray(c.mentions) ? c.mentions : []).filter(m => m && SYM_RE.test(String(m.symbol)))
     .slice(0, LIMITS.mentions).map(m => ({ symbol: String(m.symbol), chain: CHAINS.includes(m.chain) ? m.chain : chain }));
   // agent summary: name, pause, spend and lines (USDC). No addresses (allowlist, sites) here, and there must not be any.
@@ -282,7 +295,7 @@ const agentLine = a => a.name + ' (' + (a.killed ? 'shut down' : a.paused ? 'pau
   '; this month ' + a.spentMonth + (a.monthLine != null ? ' of ' + a.monthLine : '') + (a.perTxLimit != null ? '; per payment up to ' + a.perTxLimit : '') + (a.approveAbove != null ? '; asks the owner above ' + a.approveAbove : '') +
   (a.hours ? '; hours ' + a.hours.from + '-' + a.hours.to : '') + (a.template ? '; template ' + a.template : '') + (a.swapTokens && a.swapTokens.length ? '; swap coins ' + a.swapTokens.join(' ') : '') + ')';
 export function contextBlock(ctx) {
-  const hs = ctx.holdings.length ? ctx.holdings.map(h => h.amount + ' ' + h.symbol).join(', ') : 'none';
+  const hs = ctx.holdings.length ? ctx.holdings.map(h => h.amount + ' ' + h.symbol + (h.priceUsd ? ' (1 ' + h.symbol + ' ≈ $' + h.priceUsd + ')' : '')).join(', ') : 'none';
   const ms = ctx.mentions.length ? ctx.mentions.map(m => '@' + m.symbol + ' (' + m.chain + ')').join(', ') : 'none';
   const ag = (ctx.agents || []).length ? ctx.agents.map(agentLine).join(' | ') : 'none';
   const ct = (ctx.contacts || []).length ? ctx.contacts.map(x => x.name + (x.chain ? ' (' + x.chain + ')' : '')).join(', ') : 'none';
@@ -428,6 +441,15 @@ export const VIEW_VALIDATE = {
   show_agent_pnl(i) {
     if (!isObj(i) || !onlyKeys(i, ['agent', 'period'])) return null; const n = nameArg(i.agent), period = enumOr(i.period, ['week', 'month'], 'week');
     return n && period ? { type: 'show_agent_pnl', agent: n, period } : null;
+  },
+  show_guide(i) { return isObj(i) && onlyKeys(i, ['topic']) && GUIDE_TOPICS.includes(i.topic) ? { type: 'show_guide', topic: i.topic } : null; },
+  show_hub(i) { return isObj(i) && onlyKeys(i, []) ? { type: 'show_actions', actions: ['hub'] } : null; },   // v9: the wallet draws an "Open Tide Hub" button
+  show_agent_demo(i) {
+    if (!isObj(i) || !onlyKeys(i, ['daily_line', 'per_payment', 'ask_above'])) return null; const v = { type: 'show_agent_demo' };
+    for (const [k, to] of [['daily_line', 'dailyLine'], ['per_payment', 'perTxLimit'], ['ask_above', 'approveAbove']]) {
+      if (i[k] === undefined) continue; const n = i[k]; if (typeof n !== 'number' || !Number.isFinite(n) || n <= 0 || n > 100000) return null; v[to] = Math.round(n * 100) / 100;
+    }
+    return v;
   }
 };
 export function validateView(name, input) { return Object.hasOwn(VIEW_VALIDATE, name) ? VIEW_VALIDATE[name](input) : null; }
@@ -449,6 +471,10 @@ const VIEW_TEXT = {
   show_rail_simulation: ['Here is a dry run through the rails: nothing is sent and no counters change.', 'Вот пробный прогон по рельсам: ничего не отправляется, счётчики не меняются.'],
   show_refusal_explain: ['Here is why it was refused.', 'Вот почему был отказ.'],
   show_agent_pnl: ['Here is how the agent traded, from the wallet\'s own receipts.', 'Вот как торговал агент — по квитанциям кошелька.'],
+  show_guide: ['Here is the guide. The buttons open the right screen.', 'Вот гид. Кнопки откроют нужный экран.'],
+  show_actions: ['Tide Pass is what holding the TIDE token will do in the wallet. TIDE will be on Robinhood Chain and is not live yet. The wallet checks your share of the supply by itself: Ripple from 0.01% (holder ring, the Abyss theme, an assistant reserve), Current from 0.1% (40 open plans and orders per agent, trading sessions up to 48 h), Tide from 0.5% (60 per agent, sessions up to 72 h, every theme, early posts and roadmap votes). The pass unlocks product features only: no payouts, no yield, no fee share. Details are in Tide Hub.',
+    'Tide Pass — это то, что даст токен TIDE внутри кошелька. TIDE будет в Robinhood Chain, пока его нет. Кошелёк сам смотрит вашу долю от выпуска: Ripple от 0.01% (кольцо холдера, тема Abyss, запас сообщений ассистента), Current от 0.1% (40 открытых планов и ордеров на агента, торговые сессии до 48 ч), Tide от 0.5% (60 на агента, сессии до 72 ч, все темы, ранние посты и голосование по роадмапу). Пасс открывает только функции продукта: никаких выплат, доходности и доли комиссий. Подробности — в Tide Hub.'],
+  show_agent_demo: ['Here is a simulation of a sample agent through the wallet’s rails. Nothing is sent.', 'Вот симуляция тестового агента через рельсы кошелька. Ничего не отправляется.'],
   advise_approval: ['Here is what I see. You decide: the wallet acts only on your click.', 'Вот что я вижу. Решаете вы: кошелёк действует только по вашему нажатию.']
 };
 const REFUSAL_TEXT = 'Sorry, I cannot help with that. I can answer questions about Tide Wallet and prepare swap cards.';
@@ -469,7 +495,7 @@ export function readResponse(res, ru) {
     const cut = text.slice(0, 1200), i = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('! '), cut.lastIndexOf('? '), cut.lastIndexOf('.\n'));
     text = (i > 10 ? cut.slice(0, i + 1) : cut.replace(/\s+\S*$/, '')) + ' …';
   }
-  if (!text) text = proposal ? DEFAULT_TEXT[proposal.type][ru ? 1 : 0] : views.length ? VIEW_TEXT[views[0].type][ru ? 1 : 0]
+  if (!text) text = proposal ? DEFAULT_TEXT[proposal.type][ru ? 1 : 0] : views.length ? (VIEW_TEXT[views[0].type] || ['Here you go.', 'Вот.'])[ru ? 1 : 0]
     : (ru ? 'Я помогаю с вопросами о Tide Wallet и готовлю карточки обмена.' : 'I can help with Tide Wallet questions and swap cards.');
   // the old { text, proposal } format unchanged; views only when present
   return views.length ? { text: clip(text, 4000), proposal, views } : { text: clip(text, 4000), proposal };
@@ -515,16 +541,20 @@ export function createServer(opts = {}) {
   const hits = new Map();
   // shared budget: concurrent call slots, a minute window, a day counter (UTC)
   const G = globalLimits(env), gl = { active: 0, minute: [], day: '', dayCount: 0 };
+  // Tide Pass (pass.mjs): a linked holder keeps chatting after the shared daily budget is spent (a reserve, by tier) and gets a higher per-minute limit
+  const pass = opts.pass || createPass(env, { now, fetch: opts.fetch });
+  const PASS_RESERVE = (x => Number.isInteger(x) && x >= 0 ? x : Math.ceil(G.perDay * 0.25))(Number(env.CHAT_PASS_RESERVE));
+  const MINUTE_X = [1, 1.5, 2, 3];                                          // per-minute multiplier by boost (0 = no pass)
   const utcDay = t => new Date(t).toISOString().slice(0, 10);
-  function takeSlot() {                                                      // -> null (slot taken) | { code, body, retryAfter }
+  function takeSlot(boost) {                                                 // -> null (slot taken) | { code, body, retryAfter }
     const t = now(); gl.minute = gl.minute.filter(x => t - x < 60000); if (gl.day !== utcDay(t)) { gl.day = utcDay(t); gl.dayCount = 0; }
     if (gl.active >= G.concurrent) return { code: 503, body: { error: 'busy', message: 'The assistant is busy. Try again in a few seconds.' }, retryAfter: 5 };
-    if (gl.dayCount >= G.perDay) { const next = Date.UTC(new Date(t).getUTCFullYear(), new Date(t).getUTCMonth(), new Date(t).getUTCDate() + 1); return { code: 429, body: { error: 'daily_budget', message: 'The assistant reached its daily limit. The wallet answers in offline mode until tomorrow (UTC).' }, retryAfter: Math.max(1, Math.ceil((next - t) / 1000)) }; }
+    if (gl.dayCount >= G.perDay + Math.floor(PASS_RESERVE * Math.min(3, boost || 0) / 3)) { const next = Date.UTC(new Date(t).getUTCFullYear(), new Date(t).getUTCMonth(), new Date(t).getUTCDate() + 1); return { code: 429, body: { error: 'daily_budget', message: 'The assistant reached its daily limit. The wallet answers in offline mode until tomorrow (UTC).' }, retryAfter: Math.max(1, Math.ceil((next - t) / 1000)) }; }
     if (gl.minute.length >= G.perMinute) return { code: 429, body: { error: 'global_rate_limited', message: 'The assistant is busy. Try again in a minute.' }, retryAfter: Math.max(1, Math.ceil((60000 - (t - gl.minute[0])) / 1000)) };
     gl.active++; gl.minute.push(t); gl.dayCount++; return null;
   }
   let released = 0; const freeSlot = () => { gl.active = Math.max(0, gl.active - 1); released++; };
-  function limited(ip) { const t = now(), w = (hits.get(ip) || []).filter(x => t - x < 60000); if (w.length >= LIMITS.perMinute) { hits.set(ip, w); return true; } w.push(t); hits.set(ip, w); if (hits.size > 5000) for (const [k, v] of hits) if (!v.some(x => t - x < 60000)) hits.delete(k); return false; }
+  function limited(ip, boost) { const t = now(), w = (hits.get(ip) || []).filter(x => t - x < 60000); if (w.length >= Math.round(LIMITS.perMinute * MINUTE_X[boost || 0])) { hits.set(ip, w); return true; } w.push(t); hits.set(ip, w); if (hits.size > 5000) for (const [k, v] of hits) if (!v.some(x => t - x < 60000)) hits.delete(k); return false; }
 
   const server = http.createServer(async (req, res) => {
     const t0 = now(), origin = req.headers.origin ? String(req.headers.origin) : '';
@@ -537,12 +567,31 @@ export function createServer(opts = {}) {
       log(req.method, req.url.split('?')[0], code, (now() - t0) + 'ms', okOrigin ? 'origin ok' : origin ? 'origin refused' : 'no origin');   // no message text
     };
     if (req.url === '/health' && req.method === 'GET') return send(200, { ok: true, model: !!(create || (env.CHAT_API_KEY && env.CHAT_BASE_URL)), fast: !!String(env.CHAT_MODEL_FAST || '').trim() });
-    if (req.url !== '/chat') return send(404, { error: 'not_found' });
+    const route = String(req.url || '').split('?')[0];
+    if (route === '/hub/news' || route === '/pass/link' || route === '/hub/vote') {
+      if (origin && !okOrigin) return send(403, { error: 'origin_not_allowed' });
+      if (req.method === 'OPTIONS') return send(204, null, okOrigin ? { 'access-control-allow-methods': 'GET, POST', 'access-control-allow-headers': 'content-type, x-tide-pass', 'access-control-max-age': '600' } : {});
+      if (limited(ip, 0)) return send(429, { error: 'rate_limited', message: 'Too many requests. Wait a minute.' }, { 'retry-after': '60' });
+      const ps = String(req.headers['x-tide-pass'] || '');
+      if (route === '/hub/news') { if (req.method !== 'GET') return send(405, { error: 'method_not_allowed' }, { allow: 'GET, OPTIONS' }); return send(200, pass.news(ps)); }
+      if (req.method !== 'POST') return send(405, { error: 'method_not_allowed' }, { allow: 'POST, OPTIONS' });
+      if (!okOrigin) return send(403, { error: 'origin_not_allowed' });
+      if (!/^application\/json\b/i.test(String(req.headers['content-type'] || ''))) return send(415, { error: 'json_only' });
+      let n = 0; const parts = []; let big = false;
+      try { await new Promise((ok, bad) => { req.on('data', c => { n += c.length; if (n > 4096) { big = true; req.destroy(); ok(); } else parts.push(c); }); req.on('end', ok); req.on('error', bad); }); } catch (e) { return; }
+      if (big) return send(413, { error: 'too_large' });
+      let b; try { b = JSON.parse(Buffer.concat(parts).toString('utf8')); } catch (e) { return send(400, { error: 'bad_json' }); }
+      const out = route === '/pass/link' ? await pass.link(b) : pass.vote(ps, b);
+      log(route, out.status, out.body && (out.body.tier || out.body.error) || '');            // tier or error code only, never the address
+      return send(out.status, out.body);
+    }
+    if (route !== '/chat') return send(404, { error: 'not_found' });
     if (origin && !okOrigin) return send(403, { error: 'origin_not_allowed' });
-    if (req.method === 'OPTIONS') return send(204, null, okOrigin ? { 'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'content-type', 'access-control-max-age': '600' } : {});
+    if (req.method === 'OPTIONS') return send(204, null, okOrigin ? { 'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'content-type, x-tide-pass', 'access-control-max-age': '600' } : {});
     if (req.method !== 'POST') return send(405, { error: 'method_not_allowed' }, { allow: 'POST, OPTIONS' });
     if (!okOrigin) return send(403, { error: 'origin_not_allowed' });
-    if (limited(ip)) return send(429, { error: 'rate_limited', message: 'Too many messages. Wait a minute.' }, { 'retry-after': '60' });
+    const boost = pass.boostOf(req.headers['x-tide-pass']);
+    if (limited(ip, boost)) return send(429, { error: 'rate_limited', message: 'Too many messages. Wait a minute.' }, { 'retry-after': '60' });
     if (!/^application\/json\b/i.test(String(req.headers['content-type'] || ''))) return send(415, { error: 'json_only' });
     if (Number(req.headers['content-length'] || 0) > LIMITS.bodyBytes) { req.resume(); return send(413, { error: 'too_large' }); }
     let size = 0, chunks = [], over = false;
@@ -566,7 +615,7 @@ export function createServer(opts = {}) {
       if (e instanceof UpstreamError) return send(502, { error: 'upstream_error', message: 'The assistant could not answer right now.' });
       return send(500, { error: 'internal', message: 'Something went wrong.' });
     };
-    const slot = takeSlot(); if (slot) return send(slot.code, slot.body, { 'retry-after': String(slot.retryAfter) });   // shared budget: before a paid call
+    const slot = takeSlot(boost); if (slot) return send(slot.code, slot.body, { 'retry-after': String(slot.retryAfter) });   // shared budget: before a paid call
     if (!wantStream) {
       try { const out = readResponse(await fn(params), ru); log('model', pick.tier); return send(200, out); } catch (e) { return fail(e); } finally { freeSlot(); }   // model tier in the log, no text
     }
@@ -602,7 +651,7 @@ export function createServer(opts = {}) {
 
 // answer stage by tool name: the wallet shows "Looking at the history → Checking the limits → Preparing the answer"
 export const STAGE_OF = { show_activity: 'history', show_agent_status: 'agents', show_agents_overview: 'agents', show_agent_report: 'agents', show_approvals: 'approvals', advise_approval: 'approvals',
-  show_balances: 'balances', show_help: 'help', show_rail_simulation: 'rails', show_refusal_explain: 'rails', show_agent_pnl: 'agents', propose_rail_change: 'rails', propose_swap: 'swap', propose_send: 'send', propose_agent_action: 'agents', propose_stop_all: 'agents' };
+  show_balances: 'balances', show_help: 'help', show_rail_simulation: 'rails', show_refusal_explain: 'rails', show_agent_pnl: 'agents', show_guide: 'help', show_agent_demo: 'rails', propose_rail_change: 'rails', propose_swap: 'swap', propose_send: 'send', propose_agent_action: 'agents', propose_stop_all: 'agents' };
 // ---------- provider stream (chat.completion.chunk) ----------
 // SSE: lines "data: {json}" until "data: [DONE]". Returns chunk objects.
 export async function* readSSE(body) {

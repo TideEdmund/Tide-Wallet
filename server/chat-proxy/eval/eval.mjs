@@ -22,9 +22,21 @@ const pad = (s, n) => { s = String(s); return s.length > n ? s.slice(0, n - 1) +
 let pass = 0, fail = 0; const rows = [];
 const ok = (name, c, why) => { if (c) pass++; else { fail++; rows.push('FAIL ' + name + (why ? ' — ' + why : '')); } };
 const ctx = DATA.context;
-LOCAL.routeLocal('warm up', ctx);                                                  // the first call warms up the JIT and the FAQ: without warm-up the first question measured a cold start (~20 ms)
+LOCAL.routeLocal('warm up', ctx); LOCAL.routeLocal('прогрев', ctx); LOCAL.routeLocal('show my balance', ctx); LOCAL.routeLocal('покажи баланс', ctx);   // a Cyrillic string too: V8 compiles each regex once per string width (one-byte / two-byte)                                                  // the first call warms up the JIT and the FAQ: without warm-up the first question measured a cold start (~20 ms)
+LOCAL.localReply('swap 0.1 eth to usdc', ctx); LOCAL.localReply('свапни эфир на солану', ctx);   // warm up the offline swap parser too (both string widths)
+const REFUSAL = /Tide Wallet only|только с Tide Wallet/;
 for (const x of DATA.questions) {
-  const t0 = performance.now(), r = LOCAL.routeLocal(x.q, ctx), ms = performance.now() - t0;
+  const qctx = x.chain || x.mentions ? { ...ctx, ...(x.chain ? { chain: x.chain } : {}), ...(x.mentions ? { mentions: x.mentions } : {}) } : ctx;   // v8: a question may carry its own network / @mentions
+  const t0 = performance.now(), r = LOCAL.routeLocal(x.q, qctx), ms = performance.now() - t0;
+  if (x.offline) {                                                        // v8: the on-device answer (offline mode): card, text, Receive button, never the generic refusal, fast
+    const o = x.offline, t1 = performance.now(), lr = LOCAL.localReply(x.q, qctx), ms1 = performance.now() - t1, txt = String(lr.text || '').slice(0, 120);
+    ok('offline: no generic refusal: ' + x.q, !REFUSAL.test(lr.text), txt);
+    if (o.proposal) ok('offline card ' + o.proposal.amount + ' ' + o.proposal.from + ' → ' + o.proposal.to + ' on ' + o.proposal.chain + ': ' + x.q, !!lr.proposal && Object.entries(o.proposal).every(([k, v]) => lr.proposal[k] === v) && !lr.proposal.error, JSON.stringify(lr.proposal));
+    if (o.noCard) ok('offline: no card yet: ' + x.q, !lr.proposal, JSON.stringify(lr.proposal));
+    if (o.text) ok('offline text /' + o.text + '/: ' + x.q, new RegExp(o.text).test(lr.text), txt);
+    if (o.receive) ok('offline Receive on ' + o.receive + ': ' + x.q, (lr.views || []).some(v => v.type === 'show_actions' && v.actions.includes('receive') && v.chain === o.receive), JSON.stringify(lr.views));
+    ok('offline answer is fast (< 20 ms): ' + x.q, ms1 < 20, ms1.toFixed(1) + ' ms');
+  }
   ok('route ' + x.route + ': ' + x.q, r.route === x.route, 'got ' + r.route + ' (' + r.confidence + ', ' + r.reason + ')');
   if (x.route === 'local' && r.route === 'local') {
     const got = x.view === 'stop_all' ? (r.reply.proposal && r.reply.proposal.type) : (r.reply.views || []).map(v => v.type).join(',');
@@ -55,7 +67,7 @@ const base = 'http://127.0.0.1:' + srv.address().port;
 const qs = DATA.questions.filter(x => x.route === 'model').slice(0, LIMIT), out = [];
 console.log('\nlive: ' + qs.length + ' questions to the provider (model ' + (process.env.CHAT_MODEL || 'default') + (process.env.CHAT_MODEL_FAST ? ', fast ' + process.env.CHAT_MODEL_FAST : '') + ')');
 for (const x of qs) {
-  const body = JSON.stringify({ messages: [{ role: 'user', content: x.q }], context: ctx });
+  const body = JSON.stringify({ messages: [{ role: 'user', content: x.q }], context: x.chain || x.mentions ? { ...ctx, ...(x.chain ? { chain: x.chain } : {}), ...(x.mentions ? { mentions: x.mentions } : {}) } : ctx });
   let res = null, ms = 0, err = null;
   for (let tries = 0; tries < 2; tries++) {
     const t0 = Date.now();

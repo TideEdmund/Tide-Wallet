@@ -117,7 +117,9 @@ await t('tools: propose_swap first, then propose_agent_action, propose_send, pro
   let got = null; const Sx = await up({ create: async p => { got = p; return reply('ok'); } });
   await Sx.post(msg('hi')); await Sx.close();
   assert.deepEqual(got.tools.map(x => x.function.name).slice(0, 5), ['propose_swap', 'propose_agent_action', 'propose_send', 'propose_rail_change', 'propose_stop_all']);
-  assert.deepEqual(got.tools.map(x => x.function.name).slice(5), ['show_activity', 'show_agent_status', 'show_agents_overview', 'show_agent_report', 'show_approvals', 'show_balances', 'show_help', 'advise_approval', 'show_rail_simulation', 'show_refusal_explain', 'show_agent_pnl']);
+  assert.deepEqual(got.tools.map(x => x.function.name).slice(5), ['show_activity', 'show_agent_status', 'show_agents_overview', 'show_agent_report', 'show_approvals', 'show_balances', 'show_help', 'advise_approval', 'show_rail_simulation', 'show_refusal_explain', 'show_agent_pnl', 'show_guide', 'show_hub', 'show_agent_demo']);
+  assert.deepEqual(validateView('show_hub', {}), { type: 'show_actions', actions: ['hub'] }); assert.equal(validateView('show_hub', { x: 1 }), null);
+  { const r = readResponse({ choices: [{ message: { content: '', tool_calls: [{ id: '1', type: 'function', function: { name: 'show_hub', arguments: '{}' } }] }, finish_reason: 'tool_calls' }] }, false); assert.match(r.text, /Tide Hub/); assert.deepEqual(r.views, [{ type: 'show_actions', actions: ['hub'] }]); }   // a button with no text never crashes (live 500, 2026-12-08)
   assert.deepEqual(got.tools[1].function.parameters.properties.action.enum, ['pause', 'resume']);
   assert.ok(got.tools.every(x => x.type === 'function' && x.function.parameters.additionalProperties === false));
   assert.deepEqual(got.tools[2].function.parameters.required, ['chain', 'asset', 'amount', 'to_contact']);
@@ -396,4 +398,17 @@ await t('audit 05: TRUST_PROXY takes the right-most X-Forwarded-For hop (left pa
   assert.equal(clientIp(rq('6.6.6.6', { 'x-real-ip': '1.2.3.4' }), { TRUST_PROXY: '1', TRUST_PROXY_HEADER: 'X-Real-IP' }), '1.2.3.4');
   assert.equal(clientIp(rq('6.6.6.6, 1.2.3.4'), {}, true), '1.2.3.4', 'opts.trustProxy = 1 hop');
 });
-console.log('\n' + pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);
+
+await t('chathelp: show_guide and show_agent_demo views (validator, tool list, default text); knowledge names the guide, the simulation and the newest screens', async () => {
+  const { GUIDE_TOPICS, TOOLS } = await import('./server.mjs');
+  for (const topic of GUIDE_TOPICS) assert.deepEqual(validateView('show_guide', { topic }), { type: 'show_guide', topic });
+  assert.equal(validateView('show_guide', { topic: 'casino' }), null); assert.equal(validateView('show_guide', { topic: 'agents', x: 1 }), null);
+  assert.deepEqual(validateView('show_agent_demo', {}), { type: 'show_agent_demo' });
+  assert.deepEqual(validateView('show_agent_demo', { daily_line: 50, per_payment: 20, ask_above: 5.555 }), { type: 'show_agent_demo', dailyLine: 50, perTxLimit: 20, approveAbove: 5.56 });
+  for (const bad of [{ daily_line: 0 }, { daily_line: -5 }, { per_payment: '10' }, { ask_above: 1e9 }, { agent: 'Courier' }]) assert.equal(validateView('show_agent_demo', bad), null, JSON.stringify(bad));
+  const names = TOOLS.map(x => x.name); assert.ok(names.includes('show_guide') && names.includes('show_agent_demo'));
+  assert.match(SYSTEM_PROMPT, /show_guide/); assert.match(SYSTEM_PROMPT, /show_agent_demo/);
+  for (const re of [/Watch a test agent/, /nothing is sent/i, /Help guide/, /Token page/, /Status bar/, /Received/, /Refresh balances/]) assert.match(KNOWLEDGE_MD, re);
+  assert.ok(!/Coffee bot[^\n]*\$15/.test(KNOWLEDGE_MD), 'the simulation text matches the engine (no $15 daily-line step)');
+});
+console.log(''); console.log(pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);

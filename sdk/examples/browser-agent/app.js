@@ -1,11 +1,15 @@
 // Data feed buyer: connect, show limits, buy one feed for 2 USDC, show refused / pending / sent clearly.
 (function () {
   'use strict';
-  var SDK = window.TideAgentSDK, CHAIN = 'base-sepolia', PRICE = 2;
+  var SDK = window.TideAgentSDK, Q0 = new URLSearchParams(location.search);
+  // ?chain=base&price=1 for a small mainnet check; default: Base Sepolia, 2 USDC
+  var CHAIN = /^[a-z0-9-]{2,24}$/.test(Q0.get('chain') || '') ? Q0.get('chain') : 'base-sepolia';
+  var PRICE = Math.min(1000, Math.max(0.01, Number(Q0.get('price')) || 2));
   var $ = function (id) { return document.getElementById(id); };
   var tide = null, provider = null, busy = false, timer = null;
   $('origin').textContent = location.origin;
-  var q = new URLSearchParams(location.search); if (q.get('to')) $('seller').value = q.get('to');
+  var q = Q0; if (q.get('to')) $('seller').value = q.get('to');
+  var bb = document.getElementById('buybtn'); if (bb) bb.textContent = 'Buy feed · ' + PRICE + ' USDC';
 
   function state(cls, text) { var el = $('prov'); el.className = 'state ' + (cls || ''); el.querySelector('p').textContent = text; }
   function cell(label, value) { var d = document.createElement('div'), b = document.createElement('b'), s = document.createElement('span'); b.textContent = value; s.textContent = label; d.append(b, s); return d; }
