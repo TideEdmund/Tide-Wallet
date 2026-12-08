@@ -1,0 +1,7 @@
+/* Fonts inside the package: no external hosts (CSP). JetBrains Mono (SIL OFL 1.1) lives next to it in fonts/.
+   Anton and Hanken Grotesk from the landing are not in the package yet: the stack in wallet.css/tide.css uses them if installed on the system,
+   otherwise Helvetica Neue/Arial (text) and Impact/Arial Narrow Bold (display). To embed: put woff2 into fonts/ and add an @font-face here. */
+@font-face { font-family: "JetBrains Mono"; font-style: normal; font-weight: 400; font-display: swap; src: url("fonts/jetbrains-mono-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-style: normal; font-weight: 500; font-display: swap; src: url("fonts/jetbrains-mono-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-style: normal; font-weight: 600; font-display: swap; src: url("fonts/jetbrains-mono-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-style: normal; font-weight: 700; font-display: swap; src: url("fonts/jetbrains-mono-latin-700-normal.woff2") format("woff2"); }
