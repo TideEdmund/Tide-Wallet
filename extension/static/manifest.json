@@ -1,0 +1,90 @@
+{
+  "manifest_version": 3,
+  "name": "Tide Wallet",
+  "short_name": "Tide Wallet",
+  "version": "0.2.3",
+  "description": "Self-custody crypto wallet with rails for AI agents: you set the limits, agents spend inside them and ask before big payments.",
+  "minimum_chrome_version": "116",
+  "action": {
+    "default_title": "Open Tide Wallet",
+    "default_icon": {
+      "16": "icons/16.png",
+      "32": "icons/32.png",
+      "48": "icons/48.png"
+    }
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "background": {
+    "service_worker": "bg.js",
+    "type": "module"
+  },
+  "permissions": [
+    "storage",
+    "sidePanel",
+    "alarms",
+    "notifications",
+    "scripting",
+    "activeTab"
+  ],
+  "host_permissions": [
+    "https://sepolia.base.org/*",
+    "https://base-sepolia-rpc.publicnode.com/*",
+    "https://ethereum-sepolia-rpc.publicnode.com/*",
+    "https://sepolia.gateway.tenderly.co/*",
+    "https://ethereum-rpc.publicnode.com/*",
+    "https://eth.drpc.org/*",
+    "https://rpc.linea.build/*",
+    "https://linea-rpc.publicnode.com/*",
+    "https://mainnet.base.org/*",
+    "https://base-rpc.publicnode.com/*",
+    "https://arb1.arbitrum.io/*",
+    "https://arbitrum-one-rpc.publicnode.com/*",
+    "https://bsc-dataseed.bnbchain.org/*",
+    "https://bsc-rpc.publicnode.com/*",
+    "https://mainnet.optimism.io/*",
+    "https://optimism-rpc.publicnode.com/*",
+    "https://polygon-bor-rpc.publicnode.com/*",
+    "https://polygon.drpc.org/*",
+    "https://rpc.monad.xyz/*",
+    "https://rpc-mainnet.monadinfra.com/*",
+    "https://rpc.mainnet.arc.io/*",
+    "https://arc.drpc.org/*",
+    "https://rpc.mainnet.chain.robinhood.com/*",
+    "https://robinhood.drpc.org/*",
+    "https://mainnet.era.zksync.io/*",
+    "https://zksync.drpc.org/*",
+    "https://api.avax.network/*",
+    "https://avalanche-c-chain-rpc.publicnode.com/*",
+    "https://rpc.hyperliquid.xyz/*",
+    "https://hyperliquid.drpc.org/*",
+    "https://mainnet.megaeth.com/*",
+    "https://megaeth.drpc.org/*",
+    "https://evm-rpc.sei-apis.com/*",
+    "https://sei-evm-rpc.publicnode.com/*",
+    "https://mempool.space/*",
+    "https://blockstream.info/*",
+    "https://api.mainnet-beta.solana.com/*",
+    "https://solana-rpc.publicnode.com/*",
+    "https://api.trongrid.io/*",
+    "https://tron-rpc.publicnode.com/*",
+    "https://horizon.stellar.org/*",
+    "https://horizon.stellar.lobstr.co/*",
+    "https://coins.llama.fi/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*"
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'; connect-src https://sepolia.base.org https://base-sepolia-rpc.publicnode.com https://ethereum-sepolia-rpc.publicnode.com https://sepolia.gateway.tenderly.co https://ethereum-rpc.publicnode.com https://eth.drpc.org https://rpc.linea.build https://linea-rpc.publicnode.com https://mainnet.base.org https://base-rpc.publicnode.com https://arb1.arbitrum.io https://arbitrum-one-rpc.publicnode.com https://bsc-dataseed.bnbchain.org https://bsc-rpc.publicnode.com https://mainnet.optimism.io https://optimism-rpc.publicnode.com https://polygon-bor-rpc.publicnode.com https://polygon.drpc.org https://rpc.monad.xyz https://rpc-mainnet.monadinfra.com https://rpc.mainnet.arc.io https://arc.drpc.org https://rpc.mainnet.chain.robinhood.com https://robinhood.drpc.org https://mainnet.era.zksync.io https://zksync.drpc.org https://api.avax.network https://avalanche-c-chain-rpc.publicnode.com https://rpc.hyperliquid.xyz https://hyperliquid.drpc.org https://mainnet.megaeth.com https://megaeth.drpc.org https://evm-rpc.sei-apis.com https://sei-evm-rpc.publicnode.com https://mempool.space https://blockstream.info https://api.mainnet-beta.solana.com https://solana-rpc.publicnode.com https://api.trongrid.io https://tron-rpc.publicnode.com https://horizon.stellar.org https://horizon.stellar.lobstr.co https://coins.llama.fi; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+  },
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  }
+}

@@ -1,0 +1,89 @@
+/* Tide Wallet, side panel: "shore, low tide and glass drops".
+   The sea canvas (tide.js) lies behind the UI; the wallet treats it only as a background. Here: layers, the CSS fallback without WebGL, glass drops.
+   Glass without backdrop-filter: a highlight gradient + inner shadow (the panel stays open for hours, the sea moves under it).
+   Idea: Liquid glass drop buttons (refs/ref-liquid-glass.jpg), own principle, code not used
+   own principle: one tide line runs across the screen: foam = divider, water above it, wet sand below (the wallet's dark background) */
+@property --tm-line { syntax: "<length>"; inherits: false; initial-value: 64px; }
+:root { --tm-display: "Anton", "Bebas Neue", "Oswald", "Impact", "Haettenschweiler", "Arial Narrow Bold", "Arial Narrow", sans-serif; --tm-foam: #e8edf2; }
+html, body { background: #05070a; }
+body { position: relative; overflow: hidden; }
+#tm-sea, #tm-sea-css { position: fixed; top: 0; left: 0; z-index: 0; pointer-events: none; will-change: transform; }
+#tm-sea { max-width: 100%; }
+#tm-sea[hidden], #tm-sea-css[hidden] { display: none !important; }
+/* fallback background: water, foam line and wet sand in CSS; the line moves smoothly via --tm-line */
+#tm-sea-css { width: 100%; height: 400px; transition: --tm-line 1.8s cubic-bezier(.2, .8, .2, 1);
+  background:
+    linear-gradient(180deg, transparent calc(var(--tm-line) - 1px), rgba(232, 237, 242, .9) calc(var(--tm-line) - 1px), rgba(232, 237, 242, .9) calc(var(--tm-line) + 1px), rgba(232, 237, 242, .18) calc(var(--tm-line) + 3px), transparent calc(var(--tm-line) + 8px)),
+    linear-gradient(180deg, #04141b 0, #072330 calc(var(--tm-line) * .6), #0e3a47 calc(var(--tm-line) - 2px), rgba(14, 40, 48, .85) var(--tm-line), rgba(5, 7, 10, 0) calc(var(--tm-line) + 36px)); }
+.tm-app { position: relative; z-index: 1; }
+.tm-app > .tw-root .tw-win { background: transparent; box-shadow: none; }
+
+/* ---------- top: water behind the header, a tide line instead of a border ---------- */
+.tm-app .tw-top { border-bottom: 0; padding: 10px 10px 8px; }
+.tm-app .tw-foot { border-top: 0; background: linear-gradient(0deg, rgba(5, 7, 10, .9), rgba(5, 7, 10, 0)); }
+
+/* ---------- glass drops ---------- */
+.tm-app .tw-cap, .tm-app .tw-ibtn.is-line, .tm-app .tw-pill, .tm-app .tw-key {
+  background: radial-gradient(130% 150% at 26% 8%, rgba(255, 255, 255, .24), rgba(255, 255, 255, .06) 40%, rgba(4, 12, 16, .42) 100%);
+  border-color: rgba(255, 255, 255, .28);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .55), inset 0 -8px 12px rgba(0, 0, 0, .3), 0 6px 14px -6px rgba(0, 0, 0, .7);
+}
+.tm-app .tw-cap-txt small { color: #c3ccd6; }
+.tm-app .tw-act > i {
+  position: relative; width: 52px; height: 52px; border-color: rgba(255, 255, 255, .34);
+  background: radial-gradient(circle at 32% 20%, rgba(255, 255, 255, .6) 0, rgba(255, 255, 255, .16) 24%, rgba(127, 227, 255, .08) 56%, rgba(0, 0, 0, .38) 100%);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, .75), inset 0 -12px 16px rgba(0, 0, 0, .42), 0 12px 18px -8px rgba(0, 0, 0, .8);
+}
+.tm-app .tw-act > i::after { content: ""; position: absolute; left: 15%; top: 9%; width: 40%; height: 22%; border-radius: 50%; background: linear-gradient(180deg, rgba(255, 255, 255, .72), rgba(255, 255, 255, 0)); transform: rotate(-24deg); pointer-events: none; }
+.tm-app .tw-act.is-main > i { background: radial-gradient(circle at 32% 20%, #fff 0, #f1f6f9 40%, #b8c8d2 100%); color: #05070a; border-color: #fff; box-shadow: inset 0 2px 0 #fff, inset 0 -12px 16px rgba(80, 120, 140, .4), 0 12px 22px -8px rgba(127, 227, 255, .45); }
+.tm-app .tw-act.is-main > i::after { background: linear-gradient(180deg, rgba(255, 255, 255, .95), rgba(255, 255, 255, 0)); }
+.tm-app .tw-act span { text-shadow: 0 1px 3px rgba(0, 0, 0, .9); }
+.tm-app .tw-btn { background: linear-gradient(180deg, rgba(255, 255, 255, .13), rgba(255, 255, 255, .03)); border-color: rgba(255, 255, 255, .3); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4), 0 6px 14px -8px rgba(0, 0, 0, .7); }
+.tm-app .tw-btn.is-main { background: linear-gradient(180deg, #fff 0, #e7eff4 55%, #c9d8e0 100%); color: #05070a; border-color: #fff; box-shadow: inset 0 1px 0 #fff, inset 0 -6px 10px rgba(80, 120, 140, .3), 0 10px 20px -10px rgba(127, 227, 255, .5); }
+.tm-app .tw-btn.is-bad { border-color: rgba(255, 138, 128, .6); }
+.tm-app .tw-chip { background: linear-gradient(180deg, rgba(255, 255, 255, .14), rgba(255, 255, 255, .03)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4); }
+.tm-app .tw-chip[aria-pressed="true"], .tm-app .tw-chip[aria-checked="true"] { background: linear-gradient(180deg, #fff, #d9e4ea); box-shadow: inset 0 1px 0 #fff, 0 4px 12px -6px rgba(127, 227, 255, .6); }
+.tm-app .tw-chip-fav, .tm-app .tw-chip-pair { gap: 6px; }
+.tm-app .tw-chip.is-static { background: none; box-shadow: none; }
+.tm-app .tw-chip.is-static[aria-checked="true"] { background: rgba(127, 227, 255, .08); box-shadow: 0 0 0 1px rgba(127, 227, 255, .25), 0 4px 12px -6px rgba(127, 227, 255, .6); }
+.tm-app .tw-coin::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle at 30% 20%, rgba(255, 255, 255, .5), rgba(255, 255, 255, 0) 46%); pointer-events: none; }
+.tm-app .tw-coin.has-img::after { opacity: .45; }
+.tm-app .tw-box { background: linear-gradient(180deg, rgba(255, 255, 255, .05), rgba(0, 0, 0, .3)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12); }
+.tm-app .tw-flip { background: radial-gradient(circle at 32% 20%, rgba(255, 255, 255, .5), rgba(255, 255, 255, .1) 30%, #1a2029 80%); box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, .6), 0 6px 14px -4px rgba(0, 0, 0, .8); }
+.tm-app .tw-req, .tm-app .tw-verdict { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1); }
+.tm-app .tw-sheet { background: linear-gradient(180deg, #131b24, #0d1218); box-shadow: 0 -20px 50px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .22); }
+
+/* ---------- agent line = tide line: water rises to the white mark ---------- */
+.tm-app .tw-gauge { height: 10px; border-radius: 6px; background: rgba(255, 255, 255, .07); box-shadow: inset 0 1px 2px rgba(0, 0, 0, .6); }
+.tm-app .tw-gauge-fill { border-radius: 6px; background: linear-gradient(90deg, #0b3340, #1f6f84 65%, #bfeaf5); }
+.tm-app .tw-gauge-fill::after { content: ""; position: absolute; right: 0; top: 0; bottom: 0; width: 14px; border-radius: 0 6px 6px 0; background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, .9)); }
+.tm-app .tw-gauge.is-hot .tw-gauge-fill { background: repeating-linear-gradient(135deg, rgba(232, 237, 242, .95) 0 4px, rgba(127, 227, 255, .5) 4px 8px); }
+.tm-app .tw-gauge-line { box-shadow: 0 0 0 1px rgba(0, 0, 0, .5), 0 0 10px rgba(232, 237, 242, .55); }
+.tm-app .tw-tab[aria-selected="true"]::after { left: 14%; right: 14%; height: 2px; background: linear-gradient(90deg, transparent, #fff 20%, #fff 80%, transparent); }
+.tm-app .tw-bal-num span { text-shadow: 0 2px 18px rgba(0, 0, 0, .6); }
+.tm-app .tw-bal .tw-k, .tm-app .tw-addr, .tm-app .tw-gauge-cap { text-shadow: 0 1px 4px rgba(0, 0, 0, .85); }
+
+/* ---------- welcome, create, lock: the shore ---------- */
+.tm-app .tm-onb { padding-top: 98px; }
+.tm-app .tm-onb h1, .tm-app .tw-lock h1 { font-family: var(--tm-display); font-weight: 400; text-transform: uppercase; letter-spacing: .03em; font-size: 34px; line-height: .98; }
+.tm-app .tm-onb .tw-logo { width: 38px; height: 38px; }
+.tm-app .tw-in { background: rgba(0, 0, 0, .38); box-shadow: inset 0 2px 6px rgba(0, 0, 0, .4); }
+.tm-app .tw-in:focus { box-shadow: inset 0 2px 6px rgba(0, 0, 0, .4), 0 0 0 3px rgba(127, 227, 255, .22); }
+/* shore screens (welcome and lock): the title lies on the water, the foam edge under the subtitle, fields on wet sand */
+.tm-app .tm-shore { padding-top: 40px; }
+.tm-app .tm-shore h1 { font-size: 40px; text-shadow: 0 2px 20px rgba(0, 0, 0, .55); }
+.tm-app .tm-shore .tm-sub { margin-bottom: 64px; color: #c3ccd6; text-shadow: 0 1px 4px rgba(0, 0, 0, .85); }
+.tm-app .tw-search:focus-within { border-color: #fff; }
+.tm-app .tw-search input:focus-visible { outline: none; }
+@media (max-height: 560px) { .tm-app .tm-onb { padding-top: 84px; } }
+
+/* ---------- narrow and wide panels ---------- */
+@media (max-width: 340px) {
+  .tm-app .tw-acts { gap: 0; }
+  .tm-app .tw-cap-txt b { max-width: 80px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #tm-sea-css { transition: none; }
+}
+
+.tm-app .tw-btn.is-main.is-danger { background: linear-gradient(180deg, #ffb3ab, #ff8a80); border-color: #ff8a80; color: #05070a; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6), 0 6px 18px -8px rgba(255, 138, 128, .7); }

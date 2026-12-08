@@ -1,0 +1,90 @@
+/* Tide Wallet side panel: the wallet at full panel height + create, import and unlock screens. Colours are wallet.css variables. */
+html, body { margin: 0; height: 100%; background: #05070a; }
+.tm-app { height: 100vh; min-height: 480px; }
+.tm-app > .tw-root .tw-win { border-radius: 0; border-width: 0; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.tm-onb { align-content: start; padding-top: 28px; gap: 12px; }
+.tm-onb h1 { font-size: 26px; }
+.tm-sub { margin: 0; font-size: 13.5px; max-width: 34ch; }
+.tm-small { margin: 0; font-size: 12.5px; max-width: 36ch; }
+.tm-left { width: 100%; text-align: left; justify-self: stretch; }
+.tm-onb .tw-btn { width: 100%; }
+.tm-onb .tw-logo { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cg fill='%23f2f3f5'%3E%3Crect x='3' y='5' width='26' height='3.5' rx='1'/%3E%3Cpath d='M4.5 15Q8.33 12 12.17 15T19.83 15T27.5 15' fill='none' stroke='%23f2f3f5' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M4.5 24.5Q8.33 18 12.17 24.5T19.83 24.5T27.5 24.5' fill='none' stroke='%23f2f3f5' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/g%3E%3C/svg%3E") center/contain no-repeat; }
+.tm-phrase { min-height: 96px; padding: 10px 12px; resize: vertical; line-height: 1.5; }
+.tm-words { list-style: none; counter-reset: w; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; width: 100%; margin: 4px 0; padding: 0; }
+.tm-words li { counter-increment: w; display: flex; gap: 8px; align-items: baseline; padding: 8px 10px; border: 1px solid var(--tw-line-2); border-radius: 10px; background: rgba(0, 0, 0, .3); text-align: left; }
+.tm-words li::before { content: counter(w); font: 500 11px var(--tw-mono); color: var(--tw-text-2); min-width: 2ch; }
+.tm-words b { font: 600 14px var(--tw-mono); user-select: all; }
+.tw-sheet .tm-words { margin-top: 0; }
+/* agent site request */
+.tm-conn { max-height: 94%; }
+.tm-origin { margin: 2px 0 6px; padding: 10px 12px; border: 1px solid var(--tw-white); border-radius: 10px; font: 600 15px/1.3 var(--tw-mono); color: var(--tw-white); overflow-wrap: anywhere; }
+.tm-modes { display: grid; gap: 0; margin: 6px 0 2px; }
+.tm-modes .is-off { opacity: .45; }
+.tm-grid { display: grid; grid-template-columns: 1fr; gap: 0; }
+.tm-grid .tw-field { margin-top: 8px; }
+.tm-grid[hidden], .tm-modes [hidden] { display: none; }
+/* wallet in a popup (toolbar icon) and in a tab (Open full screen) */
+html.is-popup, html.is-popup body { width: 380px; height: 600px; }
+html.is-popup .tm-app { height: 600px; min-height: 0; }
+html.is-tab .tm-app { width: min(440px, 100%); margin: 0 auto; box-shadow: -1px 0 0 rgba(232, 237, 242, .08), 1px 0 0 rgba(232, 237, 242, .08); }
+/* Forgot password: link on the unlock screen, choice sheet, phrase entry (words hidden), red warning */
+.tm-forgot { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; padding: 0 12px; margin-top: 2px; border: 0; background: none; color: var(--tw-live); font: 500 13.5px var(--tw-sans); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: rgba(127, 227, 255, .45); cursor: pointer; }
+.tm-forgot:hover { text-decoration-color: currentColor; }
+.tm-sheet-sub { margin: 0 0 10px; }
+.tm-opts { display: grid; gap: 10px; }
+.tm-opt { display: grid; gap: 4px; min-height: 64px; padding: 12px 14px; border-radius: var(--tw-r-s); border: 1px solid var(--tw-line-2); background: rgba(127, 227, 255, .05); color: var(--tw-text); text-align: left; cursor: pointer; transition: border-color .12s var(--tw-ease), background .12s var(--tw-ease); }
+.tm-opt:hover { border-color: var(--tw-live); background: rgba(127, 227, 255, .09); }
+.tm-opt b { font-size: 15px; font-weight: 600; }
+.tm-opt span { font-size: 12.5px; line-height: 1.4; color: var(--tw-text-2); }
+.tm-opt.is-danger { background: var(--tw-bad-bg); border-color: rgba(255, 138, 128, .4); }
+.tm-opt.is-danger b { color: var(--tw-bad); }
+.tm-opt.is-danger:hover { border-color: var(--tw-bad); }
+.tm-wbox { display: grid; gap: 8px; }
+.tm-wtools { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.tm-len { display: inline-flex; padding: 2px; border: 1px solid var(--tw-line-2); border-radius: 999px; }
+.tm-lenb, .tm-eye { min-height: 44px; padding: 0 14px; border: 0; border-radius: 999px; background: none; color: var(--tw-text-2); font: 500 12px var(--tw-mono); cursor: pointer; }
+.tm-lenb[aria-checked="true"] { background: var(--tw-white); color: var(--tw-ink); }
+.tm-eye { color: var(--tw-live); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: rgba(127, 227, 255, .45); }
+.tm-wgrid { list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 0; padding: 0; }
+.tm-wcell { position: relative; min-width: 0; }
+.tm-wn { position: absolute; left: 8px; top: 50%; transform: translateY(-50%); font: 500 10.5px var(--tw-mono); color: var(--tw-text-3); pointer-events: none; }
+.tm-w.tw-in { min-height: 44px; padding: 0 6px 0 26px; font-size: 13px; }
+.tm-w.is-masked { -webkit-text-security: disc; }
+.tm-w.is-bad { border-color: var(--tw-bad); }
+.tm-wstat { margin: 0; }
+.tm-danger { display: grid; gap: 8px; padding: 12px 14px; border-radius: var(--tw-r-s); border: 1px solid rgba(255, 138, 128, .55); background: var(--tw-bad-bg); font-size: 13px; line-height: 1.45; color: var(--tw-text); }
+.tm-danger b { color: var(--tw-bad); font-size: 14.5px; font-weight: 600; line-height: 1.35; }
+.tm-danger p { margin: 0; }
+.tm-danger ul { margin: 0; padding-left: 18px; color: var(--tw-text-2); }
+.tm-addrs { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; }
+.tm-addrs dt { font: 500 11px var(--tw-mono); text-transform: uppercase; letter-spacing: .06em; color: var(--tw-text-2); align-self: center; }
+.tm-addrs dd { margin: 0; color: var(--tw-white); overflow-wrap: anywhere; }
+.tw-btn.is-wait { opacity: .5; cursor: not-allowed; }
+@media (max-width: 340px) { .tm-wgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* anim: connection request: waiting ring in the header (the lighthouse beats three times), confirmation with a beam and a check mark */
+.tm-conn .tw-sheet-head { gap: 10px; }
+.tm-ring { animation: tm-beat 1.4s ease-in-out 3; }
+.tm-ring.is-low { color: var(--tw-bad); }
+@keyframes tm-beat { 50% { transform: scale(1.18); } }
+.tm-conn.is-ok { display: grid; place-items: center; min-height: 190px; }
+.tm-conn-ok { position: relative; display: grid; justify-items: center; gap: 6px; padding: 28px 12px; text-align: center; }
+.tm-conn-ok b { font-size: 17px; font-weight: 600; animation: tw-in .4s var(--tw-ease) .15s both; }
+.tm-conn-ok small { color: var(--tw-text-2); animation: tw-in .4s var(--tw-ease) .3s both; }
+.tm-conn-check { position: relative; width: 44px; height: 44px; border-radius: 50%; background: var(--tw-live); display: grid; place-items: center; animation: tm-pop .5s var(--tw-ease) both; }
+.tm-conn-check::after { content: ''; width: 18px; height: 10px; margin-top: -4px; border-left: 3px solid var(--tw-ink); border-bottom: 3px solid var(--tw-ink); transform: rotate(-45deg); }
+.tm-conn-beam { position: absolute; top: 50px; left: 50%; width: 220%; height: 90px; margin-left: -110%; background: linear-gradient(90deg, transparent, rgba(127, 227, 255, .25), transparent); opacity: 0; transform: translateX(-60%) skewX(-18deg); animation: tm-beam .9s ease-out .1s; pointer-events: none; }
+@keyframes tm-pop { from { opacity: 0; transform: scale(.4); } 60% { transform: scale(1.12); } to { opacity: 1; transform: none; } }
+@keyframes tm-beam { 0% { opacity: 0; transform: translateX(-60%) skewX(-18deg); } 30% { opacity: 1; } 100% { opacity: 0; transform: translateX(60%) skewX(-18deg); } }
+/* trading session on the lock screen: compact banner, the End button does not stretch */
+.tm-onb .tw-sess-banner { margin: 0; text-align: left; }
+.tm-onb .tw-sess-banner .tw-btn { width: auto; flex: none; }
+.tm-onb .tw-sess-banner .tw-banner-txt small { font-size: 11.5px; }
+/* v0.2.2: connect sheet, mainnet picked: a red/amber "Real funds" note with the explicit confirmation */
+.tm-conn select.is-real { border-color: rgba(255, 168, 92, .7); }
+.tm-conn-real { grid-column: 1 / -1; display: grid; gap: 4px; margin-top: 8px; padding: 10px 12px 4px; border-radius: var(--tw-r-s); border: 1px solid rgba(255, 138, 128, .6); background: linear-gradient(90deg, rgba(255, 138, 128, .14), rgba(255, 168, 92, .07)); }
+.tm-conn-real-top { display: flex; align-items: flex-start; gap: 10px; font-size: 13px; line-height: 1.35; }
+.tm-conn-real-top b { font-weight: 600; color: var(--tw-text); }
+.tm-conn-real-ic { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--tw-bad); color: var(--tw-ink); font: 800 13px/1 var(--tw-sans); }
+.tm-conn-real .tw-cbx { color: var(--tw-text); font-weight: 500; }
+.tm-conn-real .tw-cbx input { accent-color: var(--tw-bad); flex: none; }
