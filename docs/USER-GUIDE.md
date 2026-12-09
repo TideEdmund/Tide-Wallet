@@ -80,7 +80,13 @@ On the unlock screen, press **Forgot password?**. Tide Wallet cannot show or res
 
 One recovery phrase can hold up to 20 accounts.
 
-- Open the account menu in the header → **Add account**. Each new account is the next address of the same phrase; there is still one phrase and one password.
+- Open the account menu in the header → **Add or import a wallet** (also under **View all accounts**). Four choices:
+  - **Create a new account**: the next address of your phrase. Nothing new to back up; still one phrase and one password.
+  - **Import a recovery phrase**: 12 or 24 words from another wallet. Its first account is added (another one under *Account number*), with its Bitcoin, Solana, Tron and Stellar addresses too.
+  - **Import a private key**: one account from a 64-character key, **EVM networks only**.
+  - **Watch an address**: an EVM address without a key. You see balances and history; Send, Swap and agents are not available for it, and a *Watch-only* banner says so.
+- Imported phrases and keys are encrypted on this device with a key derived from **your** recovery phrase. Back them up where they came from: your own phrase does not bring them back on another device.
+- Imported and watched accounts have a label in the list and a bin icon to remove them. Accounts of your own phrase cannot be removed.
 - Rename an account with the pencil icon. Each account has its own coloured avatar, balances and history.
 - Switch accounts in the header.
 - Each account has **one address per network family**: one EVM address for all EVM networks, plus its own Bitcoin, Solana, Tron and Stellar addresses. The account menu shows them.

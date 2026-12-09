@@ -1025,6 +1025,105 @@
       (ECO_SVG[id] || []).forEach(function (p) { var e = document.createElementNS(SVGNS, p[0]); for (var k in p[1]) e.setAttribute(k, String(p[1][k])); s.appendChild(e); });
       return h('span', { class: 'tw-mini is-eco' + (cls ? ' ' + cls : ''), 'data-eco': id, 'aria-hidden': 'true' }, s);
     }
+    // v0.2.6: emblems for "Add a wallet". viewBox 48x48; 'c' = currentColor (the card's --em colour), 'd' = the dark ink of the tile.
+    var EMBLEM = {
+      create: [['rect', { x: 7, y: 13, width: 21, height: 4.2, rx: 2.1, fill: 'c' }],
+        ['path', { d: 'M7 29.5q5-4 10 0t10 0t10 0', fill: 'none', stroke: 'c', 'stroke-width': 3.2, 'stroke-linecap': 'round', opacity: '.55' }],
+        ['path', { d: 'M7 37.5q5-4 10 0t10 0t10 0', fill: 'none', stroke: 'c', 'stroke-width': 3.2, 'stroke-linecap': 'round' }],
+        ['circle', { cx: 37, cy: 14, r: 8.5, fill: 'c' }], ['path', { d: 'M37 10v8M33 14h8', stroke: 'd', 'stroke-width': 2.6, 'stroke-linecap': 'round' }]],
+      phrase: [['rect', { x: 5, y: 10, width: 11.5, height: 10, rx: 3, fill: 'none', stroke: 'c', 'stroke-width': 1.8 }], ['rect', { x: 18.25, y: 10, width: 11.5, height: 10, rx: 3, fill: 'c' }],
+        ['rect', { x: 31.5, y: 10, width: 11.5, height: 10, rx: 3, fill: 'none', stroke: 'c', 'stroke-width': 1.8 }], ['rect', { x: 5, y: 23, width: 11.5, height: 10, rx: 3, fill: 'none', stroke: 'c', 'stroke-width': 1.8 }],
+        ['rect', { x: 18.25, y: 23, width: 11.5, height: 10, rx: 3, fill: 'none', stroke: 'c', 'stroke-width': 1.8 }], ['rect', { x: 31.5, y: 23, width: 11.5, height: 10, rx: 3, fill: 'none', stroke: 'c', 'stroke-width': 1.8, opacity: '.5' }],
+        ['path', { d: 'M8.5 15h4.5M21.75 15h4.5M35 15h4.5M8.5 28h4.5M21.75 28h4.5M35 28h4.5', stroke: 'c', 'stroke-width': 1.8, 'stroke-linecap': 'round', opacity: '.75' }],
+        ['path', { d: 'M21.75 15h4.5', stroke: 'd', 'stroke-width': 1.8, 'stroke-linecap': 'round' }],
+        ['circle', { cx: 13, cy: 40, r: 1.7, fill: 'c' }], ['circle', { cx: 19, cy: 40, r: 1.7, fill: 'c', opacity: '.7' }], ['circle', { cx: 25, cy: 40, r: 1.7, fill: 'c', opacity: '.45' }], ['circle', { cx: 31, cy: 40, r: 1.7, fill: 'c', opacity: '.25' }]],
+      key: [['circle', { cx: 15.5, cy: 25, r: 8.5, fill: 'none', stroke: 'c', 'stroke-width': 3.2 }], ['circle', { cx: 15.5, cy: 25, r: 2.6, fill: 'c', opacity: '.55' }],
+        ['path', { d: 'M24 25h18M35.5 25v6.5M41 25v5', fill: 'none', stroke: 'c', 'stroke-width': 3.2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }],
+        ['path', { d: 'M38 7.5l1.4 3.1 3.1 1.4-3.1 1.4-1.4 3.1-1.4-3.1-3.1-1.4 3.1-1.4z', fill: 'c', opacity: '.8' }]],
+      watch: [['path', { d: 'M4.5 24Q24 5.5 43.5 24Q24 42.5 4.5 24Z', fill: 'none', stroke: 'c', 'stroke-width': 2.8, 'stroke-linejoin': 'round' }],
+        ['circle', { cx: 24, cy: 24, r: 7.5, fill: 'none', stroke: 'c', 'stroke-width': 2.8 }], ['circle', { cx: 24, cy: 24, r: 3.2, fill: 'c' }], ['circle', { cx: 26.6, cy: 21.4, r: 1.3, fill: 'd' }],
+        ['path', { d: 'M13 42q3.5-2.6 7 0t7 0t7 0', fill: 'none', stroke: 'c', 'stroke-width': 2, 'stroke-linecap': 'round', opacity: '.5' }]]
+    };
+    function emblem(kind, big) {
+      var sv = document.createElementNS(SVGNS, 'svg'); sv.setAttribute('viewBox', '0 0 48 48'); sv.setAttribute('aria-hidden', 'true'); sv.setAttribute('focusable', 'false');
+      (EMBLEM[kind] || []).forEach(function (q) { var e = document.createElementNS(SVGNS, q[0]); for (var k in q[1]) { var v = String(q[1][k]); e.setAttribute(k, v === 'c' ? 'currentColor' : v === 'd' ? '#071016' : v); } sv.appendChild(e); });
+      return h('span', { class: 'tw-em' + (big ? ' is-big' : ''), 'data-em': kind, 'aria-hidden': 'true' }, sv);
+    }
+    var ACC_BADGE = { 'imported-phrase': ['phrase', 'Imported'], 'imported-key': ['key', 'Key · EVM only'], watch: ['watch', 'Watch-only'] };
+    function accBadge(w) { var b = w && ACC_BADGE[w.kind]; return b ? h('span', { class: 'tw-acc-badge', 'data-em': b[0], 'data-tw': 'acc-badge', text: b[1] }) : null; }
+    // "Add a wallet": create the next account of this phrase, or add one you already have (recovery phrase, private key) or just watch an address.
+    // The landing demo never takes a real phrase or key: those forms show the flow with a sample only.
+    var ADD_OPTS = [
+      { kind: 'create', title: 'Create a new account', sub: 'The next address from your recovery phrase. Nothing new to back up.' },
+      { kind: 'phrase', title: 'Import a recovery phrase', sub: '12 or 24 words from another wallet. All its networks come with it.' },
+      { kind: 'key', title: 'Import a private key', sub: 'One account from a 64-character key. EVM networks only.' },
+      { kind: 'watch', title: 'Watch an address', sub: 'See balances and history without a key. Nothing can be sent.' }];
+    function openAddWallet(start) {
+      openSheet('Add a wallet', function (ctx) {
+        var body = h('div', { class: 'tw-add', 'data-tw': 'add-wallet' });
+        function done(r, msg) {
+          closeSheet(true); S.bal = null; S.acts = null; loadBal(); loadActs(); loadWallets(); toast(msg + (r && r.name ? ': ' + r.name : ''));
+        }
+        function menu() {
+          ctx.title('Add a wallet');
+          var list = h('div', { class: 'tw-add-opts', role: 'list' }, ADD_OPTS.map(function (o) {
+            return h('button', { type: 'button', class: 'tw-add-opt', role: 'listitem', 'data-tw': 'add-opt', 'data-kind': o.kind, onclick: function () { form(o.kind); } },
+              [emblem(o.kind), h('span', { class: 'tw-add-txt' }, [h('b', { text: o.title }), h('small', { text: o.sub })]), h('span', { class: 'tw-add-go', 'aria-hidden': 'true' }, icon('right'))]);
+          }));
+          body.replaceChildren(h('p', { class: 'tw-add-lead', text: 'Keys you add are encrypted on this device, next to your own. Tide never asks for them in chat or on a site.' }), list);
+          var f = list.querySelector('button'); if (f) f.focus();
+        }
+        function form(kind) {
+          var o = ADD_OPTS.filter(function (x) { return x.kind === kind; })[0]; ctx.title(o.title);
+          var hint = h('div', { class: 'tw-hint', role: 'alert', 'data-tw': 'add-err' });
+          var back = h('button', { type: 'button', class: 'tw-ibtn tw-add-back', 'aria-label': 'Back to the options', 'data-tw': 'add-back', onclick: menu }, icon('back'));
+          var head = h('div', { class: 'tw-add-head', 'data-em': kind }, [back, emblem(kind, true), h('div', { class: 'tw-add-txt' }, [h('b', { text: o.title }), h('small', { text: o.sub })])]);
+          var name = h('input', { class: 'tw-in', maxlength: '24', placeholder: 'Name (optional)', 'aria-label': 'Account name', 'data-tw': 'add-name', autocomplete: 'off' });
+          var fields = [], secretIn = null, idx = null, demoSecret = !REALMODE && (kind === 'phrase' || kind === 'key');
+          if (kind === 'phrase') {
+            secretIn = h('textarea', { class: 'tw-in tw-add-phrase', rows: '3', placeholder: demoSecret ? 'The demo does not take a real phrase' : 'word1 word2 word3 …', 'aria-label': 'Recovery phrase, 12 or 24 words', 'data-tw': 'add-secret', spellcheck: 'false', autocomplete: 'off', autocapitalize: 'off', disabled: demoSecret });
+            idx = h('input', { class: 'tw-in tw-add-idx', inputmode: 'numeric', value: '0', maxlength: '2', 'aria-label': 'Account number in that phrase', 'data-tw': 'add-index' });
+            fields.push(h('label', { class: 'tw-field' }, [h('span', { class: 'tw-k', text: 'Recovery phrase' }), secretIn]),
+              h('details', { class: 'tw-add-more' }, [h('summary', { text: 'Account number (advanced)' }), h('div', { class: 'tw-inline' }, [idx, h('small', { class: 'tw-k', text: '0 is the first account of that phrase. Other wallets call it the address index.' })])]));
+          } else if (kind === 'key') {
+            secretIn = h('input', { class: 'tw-in tw-mono', type: 'password', placeholder: demoSecret ? 'The demo does not take a real key' : '0x… 64 characters', 'aria-label': 'Private key', 'data-tw': 'add-secret', spellcheck: 'false', autocomplete: 'off', disabled: demoSecret });
+            var show = h('button', { type: 'button', class: 'tw-ibtn', 'aria-label': 'Show the key', 'aria-pressed': 'false', 'data-tw': 'add-show', onclick: function () { var on = secretIn.type === 'password'; secretIn.type = on ? 'text' : 'password'; show.setAttribute('aria-pressed', on ? 'true' : 'false'); } }, icon('eye'));
+            fields.push(h('label', { class: 'tw-field' }, [h('span', { class: 'tw-k', text: 'Private key' }), h('div', { class: 'tw-inline' }, [secretIn, show])]));
+          } else if (kind === 'watch') {
+            secretIn = h('input', { class: 'tw-in tw-mono', placeholder: '0x…', 'aria-label': 'Address to watch', 'data-tw': 'add-secret', spellcheck: 'false', autocomplete: 'off' });
+            fields.push(h('label', { class: 'tw-field' }, [h('span', { class: 'tw-k', text: 'EVM address' }), secretIn]));
+          }
+          fields.push(h('label', { class: 'tw-field' }, [h('span', { class: 'tw-k', text: 'Name' }), name]));
+          var note = kind === 'create' ? 'Same recovery phrase, next address. Each account has its own balances and history.'
+            : kind === 'watch' ? 'A public address only. You see what it holds; sending, swaps and agents need its key.'
+            : demoSecret ? 'This is the demo: never type a real recovery phrase or key on a website. Use the sample to see how it works.'
+            : 'Type it only here, in the wallet. Anyone who has it controls that wallet. It is stored encrypted on this device.';
+          var noteEl = h('p', { class: 'tw-add-note' + (kind === 'phrase' || kind === 'key' ? ' is-warn' : ''), 'data-tw': 'add-note' }, [icon(kind === 'watch' ? 'eye' : 'lock'), h('span', { text: note })]);
+          var label = kind === 'create' ? 'Create account' : kind === 'watch' ? 'Watch address' : demoSecret ? 'Use a sample' : 'Import';
+          var go = btn(label, function () {
+            hint.textContent = ''; hint.className = 'tw-hint';
+            run(go, function () {
+              if (kind === 'create') return api.createWallet(name.value);
+              var i = { kind: kind, name: name.value };
+              if (demoSecret) i.sample = true;
+              else if (kind === 'phrase') { i.phrase = secretIn.value; i.index = idx.value; }
+              else if (kind === 'key') i.key = secretIn.value;
+              else i.address = secretIn.value;
+              return api.importAccount(i);
+            }, function (r) {
+              if (r && r.ok) { if (secretIn) secretIn.value = ''; done(r, kind === 'create' ? 'Account added' : kind === 'watch' ? 'Watching' : 'Wallet added'); return; }
+              hint.textContent = plainErr(r); hint.className = 'tw-hint is-bad';
+            });
+          }, 'is-main is-wide');
+          go.setAttribute('data-tw', 'add-go');
+          [name, secretIn, idx].forEach(function (x) { if (x && x.tagName === 'INPUT') x.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); go.click(); } }); });
+          body.replaceChildren(head, h('div', { class: 'tw-add-form' }, fields), noteEl, hint, go);
+          later(function () { (secretIn && !secretIn.disabled ? secretIn : name).focus(); }, 0);
+        }
+        if (start && start !== 'menu') form(start); else menu();
+        return [body];
+      }, { tw: 'add-sheet', cls: 'is-add' });
+    }
     function longShort(a) { a = String(a || ''); return a.length > 16 ? a.slice(0, 7) + '…' + a.slice(-5) : a; }
     // pill menu: EVM row (address + copy), Tron/Solana/Bitcoin rows (inactive, no addresses), "View all accounts" → the previous account list
     function openAccMenu() {
@@ -1055,7 +1154,9 @@
           return h('li', { class: 'tw-eco-row is-nx', 'data-tw': 'eco-' + e.id, 'data-chain': e.id }, [h('span', { class: 'tw-eco-ic' }, ecoIcon(e.id, 'is-m')), open, cb]);
         });
         var all = h('button', { type: 'button', class: 'tw-btn is-wide is-small tw-eco-all', 'data-tw': 'acc-view-all', onclick: function () { closeSheet(true); T.acc.focus(); openAccounts(); } }, [h('span', { text: 'View all accounts' }), icon('right')]);
-        return [h('ul', { class: 'tw-eco', 'aria-label': 'Addresses by network family', 'data-tw': 'acc-menu' }, [evm].concat(rows)), all];
+        var addB = typeof api.importAccount === 'function' ? h('button', { type: 'button', class: 'tw-btn is-wide is-small tw-eco-all', 'data-tw': 'acc-add-drop', onclick: function () { closeSheet(true); T.acc.focus(); openAddWallet(); } }, [h('span', { text: 'Add or import a wallet' }), icon('plus')]) : null;
+        var only = w && (w.kind === 'imported-key' || w.kind === 'watch') ? h('p', { class: 'tw-k tw-eco-note', 'data-tw': 'acc-evm-only', text: w.kind === 'watch' ? 'Watch-only: you see this address; nothing can be sent from it.' : 'Imported with a private key: EVM networks only. Bitcoin, Solana, Tron and Stellar need a recovery phrase.' }) : null;
+        return [h('ul', { class: 'tw-eco', 'aria-label': 'Addresses by network family', 'data-tw': 'acc-menu' }, [evm].concat(rows)), only, all, addB];
       }, { cls: 'is-drop', tw: 'acc-drop', onClose: function () { T.acc.setAttribute('aria-expanded', 'false'); } });
     }
 
@@ -1195,11 +1296,21 @@
           var cur = w.id === S.state.activeWalletId;
           var pick = h('button', { type: 'button', class: 'tw-acc-pick', 'data-tw': 'acc-pick', 'data-id': w.id, 'aria-current': cur ? 'true' : null, 'aria-label': (cur ? 'Current account: ' : 'Switch to ') + w.name + ', ' + short(w.address),
             onclick: function () { if (cur) { ctx.close(); return; } Promise.resolve(api.setActiveWallet(w.id)).then(function (r) { if (r && r.ok) { ctx.close(); S.bal = null; S.acts = null; loadBal(); loadActs(); loadWallets(); toast('Switched to ' + w.name); } else toast(plainErr(r)); }); } },
-            [avatar(w.address, 34), h('span', { class: 'tw-li-main' }, [h('b', { 'data-tw': 'acc-name', text: w.name }), h('small', { class: 'tw-mono', text: short(w.address) + (w.path ? ' · ' + w.path : '') })]),
+            [avatar(w.address, 34), h('span', { class: 'tw-li-main' }, [h('span', { class: 'tw-acc-line' }, [h('b', { 'data-tw': 'acc-name', text: w.name }), accBadge(w)]), h('small', { class: 'tw-mono', text: short(w.address) + (w.path && w.kind === 'account' ? ' · ' + w.path : '') })]),
               w.totalUsd != null ? h('span', { class: 'tw-li-end' }, h('span', { class: 'tw-mono', 'data-tw': 'acc-total', text: usdM(w.totalUsd) })) : null, cur ? h('span', { class: 'tw-check', 'aria-hidden': 'true', text: '✓' }) : null]);
           var li = h('li', { class: 'tw-acc' + (cur ? ' is-cur' : ''), 'data-tw': 'account', 'data-id': w.id }, [pick]);
           if (typeof api.renameWallet === 'function') { var ed = ibtn('edit', 'Rename ' + w.name, function () { renameRow(li, w); }); ed.setAttribute('data-tw', 'acc-rename'); li.appendChild(ed); }
+          if (w.kind && w.kind !== 'account' && typeof api.removeAccount === 'function') { var rm = ibtn('trash', 'Remove ' + w.name, function () { removeRow(li, w); }); rm.setAttribute('data-tw', 'acc-remove'); li.appendChild(rm); }
           return li;
+        }
+        // remove an imported or watch-only account: an inline confirmation; a key or phrase that is not saved elsewhere is gone for good
+        function removeRow(li, w) {
+          var x = h('div', { class: 'tw-hint', role: 'alert' });
+          var yes = btn('Remove', function () { run(yes, function () { return api.removeAccount(w.id); }, function (r) { if (r && r.ok) { toast('Removed: ' + w.name); S.bal = null; S.acts = null; loadBal(); loadActs(); loadWallets(); draw(); } else { x.textContent = plainErr(r); x.className = 'tw-hint is-bad'; } }); }, 'is-small is-bad');
+          yes.setAttribute('data-tw', 'acc-remove-yes');
+          var no = btn('Keep', function () { draw(); }, 'is-small'); no.setAttribute('data-tw', 'acc-remove-no');
+          li.replaceChildren(h('div', { class: 'tw-acc-rm', 'data-tw': 'acc-remove-ask' }, [h('p', { text: w.kind === 'watch' ? 'Stop watching ' + w.name + '?' : 'Remove ' + w.name + ' from this wallet? Keep its recovery phrase or key somewhere safe: without it, this account cannot be added back.' }), h('div', { class: 'tw-inline' }, [no, yes])]), x);
+          no.focus();
         }
         function renameRow(li, w) {
           var inp = h('input', { class: 'tw-in', maxlength: '24', 'aria-label': 'New name for ' + w.name, 'data-tw': 'acc-rename-in', value: w.name, autocomplete: 'off' }), x = h('div', { class: 'tw-hint', role: 'alert' });
@@ -1215,14 +1326,11 @@
           });
         }
         list.replaceChildren(skel(2)); draw();
-        var inp = h('input', { class: 'tw-in', placeholder: REALMODE ? 'Name (optional)' : 'New account name', 'aria-label': 'New account name', maxlength: '24', 'data-tw': 'acc-new-name' });
-        var hint = h('div', { class: 'tw-hint', role: 'alert' });
-        var b = btn('Add account', function () {
-          run(b, function () { return api.createWallet(inp.value); }, function (r) { if (r && r.ok) { inp.value = ''; loadWallets(); draw(); toast('Account added' + (r.name ? ': ' + r.name : '')); } else { hint.textContent = plainErr(r); hint.className = 'tw-hint is-bad'; } });
-        }, 'is-small');
-        b.setAttribute('data-tw', 'acc-add');
-        inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); b.click(); } });
-        return [list, h('div', { class: 'tw-sec' }, [h('div', { class: 'tw-k', text: REALMODE ? 'Add account: the next address from the same recovery phrase. Each account has its own balances and history.' : 'Add account (demo, no seed phrase, no key import)' }), h('div', { class: 'tw-gap' }), h('div', { class: 'tw-inline' }, [h('div', { class: 'tw-field' }, inp), b]), hint])];
+        var addB = h('button', { type: 'button', class: 'tw-add-cta', 'data-tw': 'acc-add-open', onclick: function () { openAddWallet(); } },
+          [h('span', { class: 'tw-add-cta-em', 'aria-hidden': 'true' }, [emblem('create'), emblem('phrase'), emblem('key')]),
+            h('span', { class: 'tw-add-txt' }, [h('b', { text: 'Add or import a wallet' }), h('small', { text: typeof api.importAccount === 'function' ? 'New account, recovery phrase, private key or watch an address' : 'The next address from the same recovery phrase' })]), h('span', { class: 'tw-add-go', 'aria-hidden': 'true' }, icon('plus'))]);
+        if (typeof api.importAccount !== 'function') addB.onclick = function () { openAddWallet('create'); };
+        return [list, addB];
       });
     }
     // Token picker with network chips under search. o.nets: 'free' (All + live networks; picking on another network changes the screen's network),
@@ -1478,10 +1586,12 @@
         tide.setAttribute('aria-label', S.hideBal ? 'Agents today: hidden. Open agents' : 'Agents today: ' + usd(sp) + ' of ' + usd(ln) + '. Open agents');
       }
       var acts = h('div', { class: 'tw-acts' }, [
-        REALMODE ? null : actBtn('buy', 'Buy', function () { go('buy'); }), actBtn('swap', 'Swap', function () { go('swap'); }, !REALMODE), REALMODE ? null : actBtn('bridge', 'Bridge', function () { go('bridge'); }),
-        actBtn('send', 'Send', function () { go('send'); }, REALMODE), actBtn('recv', 'Receive', function () { go('receive'); })
+        REALMODE ? null : actBtn('buy', 'Buy', function () { go('buy'); }), actBtn('swap', 'Swap', needKey(function () { go('swap'); }), !REALMODE), REALMODE ? null : actBtn('bridge', 'Bridge', function () { go('bridge'); }),
+        actBtn('send', 'Send', needKey(function () { go('send'); }), REALMODE), actBtn('recv', 'Receive', function () { go('receive'); })
       ]);
       if (REALMODE) acts.classList.add('is-three');
+      // a watch-only account has no key: Send and Swap explain that instead of opening a form that cannot finish
+      function needKey(fn) { return function () { var w = curWallet(); if (w && w.kind === 'watch') { toast(w.name + ' is watch-only: no key here. Switch to another account to send or swap.'); return; } fn(); }; }
       function actBtn(ic, label, fn, main) { return h('button', { type: 'button', class: 'tw-act' + (main ? ' is-main' : ''), onclick: fn, 'data-tw': 'act-' + label.toLowerCase() }, [h('i', {}, icon(ic)), h('span', { text: label })]); }
       // ui5: the Agents / Activity tabs moved to the bottom navigation bar; coins stay on the home screen
       var tokP = panelTokens(), panelUpd = tokP.upd;
@@ -1496,6 +1606,17 @@
           h('button', { type: 'button', class: 'tw-btn is-small is-main', 'data-tw': 'backup-open', onclick: backupSheet, text: 'Back up' })]));
       }
       updBanner();
+      // v0.2.6: the current account is watch-only: say so before anyone presses Send
+      var watchBox = h('div');
+      function updWatch() {
+        var w = curWallet();
+        if (!(w && w.kind === 'watch')) { watchBox.replaceChildren(); return; }
+        if (watchBox.firstChild && watchBox.firstChild.getAttribute('data-id') === w.id) return;
+        watchBox.replaceChildren(h('div', { class: 'tw-banner tw-watch-banner', role: 'region', 'aria-label': 'Watch-only account', 'data-tw': 'watch-banner', 'data-id': w.id }, [
+          h('i', { class: 'tw-banner-ic', 'aria-hidden': 'true' }, icon('eye')),
+          h('div', { class: 'tw-banner-txt' }, [h('b', { text: 'Watch-only' }), h('small', { text: 'Balances and history. Sending, swaps and agents need this address’s key.' })])]));
+      }
+      updWatch();
       // trading session: "Agents trading until 18:40 · End"
       var sessBox = h('div');
       function updSess() {
@@ -1508,10 +1629,10 @@
           end]));
       }
       updSess();
-      add(v, [bannerBox, sessBox, h('div', { class: 'tw-bal' }, [h('div', { class: 'tw-bal-top' }, [balLabel, refBtn, h('span', { style: 'flex:1' }), demoChip()]), h('div', { class: 'tw-bal-num' }, [numEl, eye]), pfBox, addrRow, tide]), acts, h('h2', { class: 'tw-k tw-home-cap', text: 'Tokens' }), tokP.el]);
+      add(v, [bannerBox, watchBox, sessBox, h('div', { class: 'tw-bal' }, [h('div', { class: 'tw-bal-top' }, [balLabel, refBtn, h('span', { style: 'flex:1' }), demoChip()]), h('div', { class: 'tw-bal-num' }, [numEl, eye]), pfBox, addrRow, tide]), acts, h('h2', { class: 'tw-k tw-home-cap', text: 'Tokens' }), tokP.el]);
       updBal();
       every(loadPrices, 60000);
-      S.onData = function (k) { updBal(); if (k === 'state') { updBanner(); updSess(); } if (panelUpd) panelUpd(k); };
+      S.onData = function (k) { updBal(); if (k === 'state') { updBanner(); updSess(); } if (k === 'state' || k === 'wallets') updWatch(); if (panelUpd) panelUpd(k); };
       return v;
     }
 

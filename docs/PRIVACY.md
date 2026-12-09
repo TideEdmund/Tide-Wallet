@@ -11,6 +11,7 @@ What the Tide Wallet extension keeps, what leaves your device, and where it goes
 | Data | How it is kept |
 |---|---|
 | Recovery phrase and keys | Encrypted with your password: PBKDF2-SHA256 (600 000 iterations) + AES-GCM 256. Only the ciphertext is written to disk (`chrome.storage.local`). The unlocked phrase lives in session memory (`chrome.storage.session`, extension pages only) and is wiped on lock, auto-lock or browser close. The password is never stored or sent. |
+| Imported phrases and keys (optional) | Only if you add an existing wallet: encrypted with AES-GCM 256 under a key derived from your main recovery phrase (HKDF-SHA256), in the extension's local storage. Readable only while the wallet is unlocked. A watched address is stored like any account address; it has no key. Nothing of this is sent anywhere. |
 | Trading session keys | Only while "Run without me" is on: private keys of the covered accounts (never the phrase), in session memory only, dropped when the session ends or the browser closes. See [TRADING.md](TRADING.md#trading-session-run-without-me). |
 | Wallet data | Account names and addresses, agents and rails, connected sites, approvals, receipts and history, plans and orders, contacts, settings, last known prices — in the extension's local storage. |
 | Chat history | Last 200 messages, up to 30 days, encrypted with a key derived from the unlocked wallet (HKDF-SHA256 → AES-GCM). Unreadable while locked. Answer ratings stay local and encrypted. |

@@ -162,9 +162,32 @@
       listWallets: function () { var l = needUnlocked(); if (l) return Promise.resolve(l); return lat().then(function () { return S.wallets.map(function (w) { var o = { id: w.id, name: w.name, address: w.address, kind: w.kind, archived: w.archived, totalUsd: totalUsd(w.id) }; if (w.addresses) o.addresses = JSON.parse(JSON.stringify(w.addresses)); return o; }); }); },
       createWallet: function (name) {
         var l = needUnlocked(); if (l) return Promise.resolve(l);
-        name = String(name == null ? '' : name).trim().slice(0, 24);
-        if (!name) return Promise.resolve(err('BAD_ARG', 'Give the account a name.'));
+        name = String(name == null ? '' : name).trim().slice(0, 24) || 'Account ' + (S.wallets.filter(function (w) { return w.kind === 'account'; }).length + 1);
         return lat().then(function () { var w = { id: uid('w'), name: name, address: '0x' + hex(40), kind: 'account', archived: false }; S.wallets.push(w); S.bal[w.id] = {}; CHAINS.forEach(function (c) { S.bal[w.id][c.id] = {}; }); emit('state', snapshot()); return { ok: true, id: w.id, address: w.address }; });
+      },
+      // v0.2.6: add an existing wallet. The demo never takes a real recovery phrase or key: only { sample: true } for those; watching an address works.
+      importAccount: function (i) {
+        var l = needUnlocked(); if (l) return Promise.resolve(l); i = i || {};
+        var kind = String(i.kind || ''), addr;
+        if (['phrase', 'key', 'watch'].indexOf(kind) < 0) return Promise.resolve(err('BAD_ARG', 'Choose how to add the wallet: recovery phrase, private key or watch an address.'));
+        if (kind === 'watch') { addr = String(i.address || '').trim(); if (!/^0x[0-9a-fA-F]{40}$/.test(addr)) return Promise.resolve(err('BAD_ARG', 'Enter an EVM address: 0x and 40 letters or digits.')); }
+        else { if (i.sample !== true) return Promise.resolve(err('DEMO', 'The demo never takes a real recovery phrase or key. Use the sample.')); addr = '0x' + hex(40); }
+        var dup = S.wallets.filter(function (w) { return lc(w.address) === lc(addr); })[0];
+        if (dup) return Promise.resolve(err('DUPLICATE', 'This address is already in your wallet as ' + dup.name + '.'));
+        var k = kind === 'phrase' ? 'imported-phrase' : kind === 'key' ? 'imported-key' : 'watch';
+        var name = String(i.name == null ? '' : i.name).trim().slice(0, 24) || (kind === 'phrase' ? 'Imported' : kind === 'key' ? 'Key' : 'Watch') + ' ' + (S.wallets.filter(function (w) { return w.kind === k; }).length + 1);
+        return lat().then(function () {
+          var w = { id: uid('w'), name: name, address: addr, kind: k, archived: false }; S.wallets.push(w); S.bal[w.id] = {}; CHAINS.forEach(function (c) { S.bal[w.id][c.id] = {}; });
+          S.activeWalletId = w.id; emit('state', snapshot()); return { ok: true, id: w.id, name: name, address: addr, kind: k };
+        });
+      },
+      removeAccount: function (id) {
+        var l = needUnlocked(); if (l) return Promise.resolve(l);
+        var w = wallet(id); if (!w) return Promise.resolve(err('BAD_ARG', 'Unknown account.'));
+        if (w.kind === 'account') return Promise.resolve(err('NOT_ALLOWED', 'Accounts of your recovery phrase cannot be removed. You can rename them.'));
+        S.wallets = S.wallets.filter(function (x) { return x.id !== id; });
+        if (S.activeWalletId === id) S.activeWalletId = S.wallets[0].id;
+        emit('state', snapshot()); return Promise.resolve({ ok: true });
       },
       listChains: function () { return CHAINS.map(function (c) { var o = { id: c.id, name: c.name, chainId: c.chainId, symbol: c.symbol, family: c.family }; if (c.nonEvm) { o.nonEvm = true; o.agentOk = false; o.addressHint = c.addressHint; o.memo = !!c.memo; o.reserve = 0; } return o; }); },
       listTokens: function (chain, query) {
@@ -233,7 +256,7 @@
       return q;
     }
     API.swapQuote = function (i) {
-      var l = needUnlocked(); if (l) return Promise.resolve(l);
+      var l = needUnlocked(); if (l) return Promise.resolve(l); var ww = wallet((i && i.walletId) || S.activeWalletId); if (ww && ww.kind === 'watch') return Promise.resolve(err('WATCH_ONLY', ww.name + ' is watch-only: this wallet has no key for it, so it cannot sign or send.'));
       return lat().then(function () { var q = buildSwap(i || {}); if (q.ok === false) return q; S.quotes[q.id] = q; return q; });
     };
     API.swapExecute = function (quoteId) {
@@ -325,7 +348,7 @@
 
     // ---------- transfer ----------
     API.transferQuote = function (i) {
-      var l = needUnlocked(); if (l) return Promise.resolve(l);
+      var l = needUnlocked(); if (l) return Promise.resolve(l); var ww = wallet((i && i.walletId) || S.activeWalletId); if (ww && ww.kind === 'watch') return Promise.resolve(err('WATCH_ONLY', ww.name + ' is watch-only: this wallet has no key for it, so it cannot sign or send.'));
       return lat().then(function () {
         i = i || {}; var w = wallet(i.walletId || S.activeWalletId); if (!w) return err('BAD_ARG', 'Unknown wallet.');
         var c = chainById(i.chain); if (!c) return err('BAD_ARG', 'Unknown network.');

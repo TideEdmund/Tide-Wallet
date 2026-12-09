@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.6 — 2026-12-09
+
+- **Add or import a wallet** after the first one: account menu → *Add or import a wallet*. Create the next account of your phrase, import another recovery phrase (12 or 24 words, with all its networks), import a private key (EVM networks only) or watch an address (no key: balances and history only).
+- Imported phrases and keys are stored in a keyring encrypted with a key derived from the main phrase (HKDF-SHA256 → AES-GCM), like the chat history. They are read only while the wallet is unlocked and survive *Forgot password* with the same phrase.
+- Every signing path (send, swap, agent payments and swaps, plans, orders, the trading session, Tide Pass link) goes through one signer that checks the account address against its key. Watch-only accounts are refused with `WATCH_ONLY`; agents cannot be put on them.
+- Imported and watched accounts can be removed (not the accounts of your own phrase); a watch-only banner on the home screen; Send and Swap explain it instead of opening a form.
+- The landing demo shows the import forms with a sample only and never takes a real phrase or key.
+- 7 new unit tests (`test/accounts-import.test.js`).
+- Source: tag `v0.2.6`. Package `tide-wallet-0.2.6.zip`, SHA-256 `a231a0c38c944fd8a79bd932f1f4873db61ddbf7c1774bb353e82efde9885405`.
+
 ## 0.2.5 — 2026-12-09
 
 - Chat guide answers no longer mention an "Offline only" setting: the release build has had no offline-only mode since 0.2.3. The guide now says which questions are answered on the device (quick buttons, guide, refusal explanations) and that the Tide Hub tab reads the news feed from the server.

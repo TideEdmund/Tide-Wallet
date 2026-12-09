@@ -139,7 +139,10 @@ The proxy URL is a build constant: `node build.mjs` (dev) → `http://localhost:
 
 One phrase, several accounts (`m/44'/60'/0'/0/i`). Keys are still derived only from the phrase in `chrome.storage.session` after unlocking.
 
-- `listWallets()` -> `[{id, name, address, kind:'account', archived, index, path}]`.
+- `listWallets()` -> `[{id, name, address, kind, source, canSign, evmOnly, archived, index, path, addresses, paths}]`. `kind`: `'account'` (main phrase, `index`), `'imported-phrase'`, `'imported-key'` (EVM only, `evmOnly:true`, no non-EVM addresses), `'watch'` (`canSign:false`).
+- `importAccount({kind:'phrase', phrase, index?, name?} | {kind:'key', key, name?} | {kind:'watch', address, name?})` -> `{ok, id, name, address, kind}`; the new account becomes current. Errors: `BAD_ARG` (with `word` for a misspelt word), `BAD_CHECKSUM`, `MAIN_PHRASE` (the wallet's own phrase: use `createWallet`), `DUPLICATE` (address already in the wallet), `LIMIT` (20 imported). Phrases and keys go to the encrypted keyring (`tm.keyring`, HKDF of the main phrase → AES-GCM), never to plain storage.
+- `removeAccount(id)` -> `{ok}`: imported or watch-only accounts only (`NOT_ALLOWED` for the main phrase); `HAS_AGENTS` while an agent or a running plan uses it. Its phrase or key leaves the keyring when no other account uses it.
+- Signing from a watch-only account: `transferQuote`, `swapQuote`, agent payments and swaps, `createAgent` → `WATCH_ONLY`. A key account on Bitcoin, Solana, Tron or Stellar → `EVM_ONLY`.
 - `createWallet(name?)` -> `{ok, id, address, index, name}`: the next index; without a name, "Account N"; at most 20 (`LIMIT`).
 - `renameWallet(id, name)` -> `{ok, name}` (up to 24 characters, the text is cleaned).
 - `setActiveWallet(id)`: switching (in the header). `getBalances(walletId?)`: each account has its own balances.

@@ -22,7 +22,7 @@ import { createPublicClient, custom, keccak256, toHex, parseUnits, formatUnits, 
 import { generateMnemonic, mnemonicToAccount, privateKeyToAccount, english } from 'viem/accounts';
 import { validateMnemonic } from '@scure/bip39';
 import { wordlist as bip39en } from '@scure/bip39/wordlists/english';
-import { seal, open, checkPassword, subKey } from './vault.js';
+import { seal, open, checkPassword, subKey, sealWith, openWith } from './vault.js';
 import { CHAINS, ALL_CHAINS, LIVE_CHAINS, NONEVM, TOKENS, DEX, chainById, anyChainById, nonEvmById, tokenOf, findToken, cleanText, ADDR_RE, agentChainOk } from './chains.js';
 import { mnemonicToSeedSync } from '@scure/bip39';
 import { makeAdapters, keysFor, addressFor, checkAddress as nxCheck, guessFamily as addrFamily } from './nonevm/adapters.js';
@@ -52,7 +52,7 @@ const NO_DEX_MSG = 'Quote unavailable · no swaps on this network yet.';
 const APPROVE_GAS = 60000n, SWAP_GAS = 220000n;                            // typical gas: router approval and swap (estimate before simulation)          // SwapRouter02: keep the output at the router (for unwrapWETH9)
 
 const K = { vault: 'tm.vault', accounts: 'tm.accounts', active: 'tm.active', agents: 'tm.agents', approvals: 'tm.approvals', receipts: 'tm.receipts', activity: 'tm.activity', autolock: 'tm.autolock', connects: 'tm.connects',
-  favorites: 'tm.favorites', lastSwap: 'tm.lastSwap', recent: 'tm.swapRecent', contacts: 'tm.contacts', backup: 'tm.backup', sites: 'tm.sites', fails: 'tm.pwFails', prices: 'tm.priceHist', llama: 'tm.llamaPrices', plans: 'tm.plans', orders: 'tm.orders', leaseMark: 'tm.leaseMark', snaps: 'tm.balSnaps', inflight: 'tm.inflight', pass: 'tm.pass', passToken: 'tm.passToken' };
+  favorites: 'tm.favorites', lastSwap: 'tm.lastSwap', recent: 'tm.swapRecent', contacts: 'tm.contacts', backup: 'tm.backup', sites: 'tm.sites', fails: 'tm.pwFails', prices: 'tm.priceHist', llama: 'tm.llamaPrices', plans: 'tm.plans', orders: 'tm.orders', leaseMark: 'tm.leaseMark', snaps: 'tm.balSnaps', inflight: 'tm.inflight', pass: 'tm.pass', passToken: 'tm.passToken', keyring: 'tm.keyring' };
 const ALIAS = { autolock: 'autolockMin', backup: 'backedUp', prices: 'priceHist', llama: 'llamaLast' };             // storage key -> field of S
 // wrong password: after FAILS_FREE errors in a row, a 30 s pause, then twice as long each time, at most 15 min.
 // The counter (not the password) lives in storage.local, so restarting the service worker or the panel does not reset it.
@@ -90,6 +90,7 @@ export const SIM_ALLOWED = '0x' + 'cafe'.repeat(10), SIM_UNKNOWN = '0x' + '5e'.r
 const SITES_MAX = 50;
 const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/;
 const CONTACTS_MAX = 200;
+const IMPORTS_MAX = 20;                                                    // imported phrases, keys and watch-only addresses
 const ACCOUNTS_MAX = 20;                                                   // accounts from one phrase: m/44'/60'/0'/0/0 … /19
 const FAV_LIMIT = 20, RECENT_PER_CHAIN = 5;
 export const AGENT_SLIP_BPS = 50;                                          // default agent swap slippage: 0.5 %; the agent may ask for less or up to its maxSlippageBps
@@ -411,7 +412,7 @@ export function createEngine(opts = {}) {
       plans: Array.isArray(o[K.plans]) ? o[K.plans].filter(x => x && typeof x === 'object' && x.id && x.agentId) : [], orders: Array.isArray(o[K.orders]) ? o[K.orders].filter(x => x && typeof x === 'object' && x.id && x.agentId) : [],
       inflight: (Array.isArray(o[K.inflight]) ? o[K.inflight] : []).filter(r => r && typeof r === 'object' && typeof r.key === 'string' && typeof r.chain === 'string' && /^0x[0-9a-f]{64}$/i.test(String(r.hash)) && /^0x[0-9a-f]+$/i.test(String(r.raw)) && Number.isSafeInteger(r.nonce) && ADDR_RE.test(String(r.from))).slice(-50),
       snaps: (o[K.snaps] && typeof o[K.snaps] === 'object' ? Object.fromEntries(Object.entries(o[K.snaps]).map(([k, x]) => [k, cleanSnap(x)]).filter(e => e[1])) : {}),
-      pass: cleanPassCache(o[K.pass]), passToken: typeof o[K.passToken] === 'string' && /^0x[0-9a-fA-F]{40}$/.test(o[K.passToken]) ? o[K.passToken] : null,
+      keyring: o[K.keyring] && typeof o[K.keyring] === 'object' ? o[K.keyring] : null, pass: cleanPassCache(o[K.pass]), passToken: typeof o[K.passToken] === 'string' && /^0x[0-9a-fA-F]{40}$/.test(o[K.passToken]) ? o[K.passToken] : null,
       fails: o[K.fails] && Number.isFinite(o[K.fails].n) && o[K.fails].n > 0 ? { n: o[K.fails].n, until: Number(o[K.fails].until) || 0 } : { n: 0, until: 0 } };
     S.agents.forEach(a => {
       if (!a.origins) a.origins = []; if (a.canSwap == null) a.canSwap = false; if (!Array.isArray(a.swapTokens)) a.swapTokens = [];
@@ -446,19 +447,71 @@ export function createEngine(opts = {}) {
   function accountAt(i) { if (!derived.has(i)) derived.set(i, mnemonicToAccount(secret.m, { addressIndex: i })); return derived.get(i); }
   // BIP39 seed for non-EVM keys: memory only and only while unlocked (derived.clear() on lock erases it)
   function seedOf() { if (!derived.has('seed')) derived.set('seed', mnemonicToSeedSync(secret.m)); return derived.get('seed'); }
+  // ---------- v0.2.6: imported accounts ----------
+  // w.src: absent = an account of the main phrase (w.index); { t:'phrase', pid, index } = an imported recovery phrase; { t:'key', kid } = an imported
+  // private key (EVM only); { t:'watch' } = an address without a key (watch-only: balances and history, nothing can be signed).
+  // Imported phrases and keys live in the "keyring": AES-GCM with a sub-key of the MAIN phrase (HKDF, like the chat history). Readable only while
+  // the wallet is unlocked; "Forgot password" with the same main phrase reads it again; a new password does not touch it.
+  const RING_INFO = 'tide-keyring-v1';
+  const srcOf = w => (w && w.src && typeof w.src === 'object' ? w.src : { t: 'main' });
+  async function ringOf(m) {
+    m = m || (secret && secret.m); if (!m) return null;
+    const c = derived.get('ring'); if (c && c.m === m) return c.data;
+    let data = { phrases: {}, keys: {} };
+    if (S.keyring) { try { data = JSON.parse(await openWith(await subKey(m, RING_INFO), S.keyring)); } catch (e) { throw Object.assign(new Error('Imported keys cannot be read with this recovery phrase. Nothing was signed.'), { code: 'BAD_VAULT' }); } }
+    if (!data.phrases) data.phrases = {}; if (!data.keys) data.keys = {};
+    if (secret && secret.m === m) derived.set('ring', { m, data });
+    return data;
+  }
+  async function ringSave(data) {
+    S.keyring = await sealWith(await subKey(secret.m, RING_INFO), JSON.stringify(data)); derived.set('ring', { m: secret.m, data }); await save('keyring');
+  }
+  const badKey = w => Object.assign(new Error('Account ' + w.name + ' does not match its key. Nothing was signed.'), { code: 'BAD_VAULT' });
+  // the signing account of w, or null for a watch-only account. m: the main phrase (default: session memory). The address is always checked.
+  async function signerOf(w, m) {
+    const s = srcOf(w); if (s.t === 'watch') return null;
+    if (s.t === 'main') { const a = m ? mnemonicToAccount(m, { addressIndex: w.index }) : accountAt(w.index); if (a.address.toLowerCase() !== String(w.address).toLowerCase()) throw badKey(w); return a; }
+    const ck = 'acc:' + w.id; if (!m && derived.has(ck)) return derived.get(ck);
+    const R = await ringOf(m); if (!R) return null; let a;
+    if (s.t === 'phrase') { const p = R.phrases[s.pid]; if (!p) throw badKey(w); a = mnemonicToAccount(p, { addressIndex: s.index || 0 }); }
+    else { const k = R.keys[s.kid]; if (!k) throw badKey(w); a = privateKeyToAccount(k); }
+    if (a.address.toLowerCase() !== String(w.address).toLowerCase()) throw badKey(w);
+    if (!m) derived.set(ck, a); return a;
+  }
+  // the private key (hex) of w for the trading-session lease; null for watch-only
+  async function keyHexOf(w, m) {
+    const s = srcOf(w); if (s.t === 'watch') return null;
+    let hex;
+    if (s.t === 'main') hex = toHex(mnemonicToAccount(m, { addressIndex: w.index }).getHdKey().privateKey);
+    else { const R = await ringOf(m); if (s.t === 'phrase') { const p = R.phrases[s.pid]; if (!p) throw badKey(w); hex = toHex(mnemonicToAccount(p, { addressIndex: s.index || 0 }).getHdKey().privateKey); } else { hex = R.keys[s.kid]; if (!hex) throw badKey(w); } }
+    if (privateKeyToAccount(hex).address.toLowerCase() !== String(w.address).toLowerCase()) throw badKey(w);
+    return hex;
+  }
+  // non-EVM: the seed and index of w (main phrase or an imported phrase); null for key and watch-only accounts (EVM address only)
+  async function nxSeedOf(w) {
+    const s = srcOf(w);
+    if (s.t === 'main') return { seed: seedOf(), index: w.index };
+    if (s.t !== 'phrase') return null;
+    const k = 'seed:' + s.pid; if (!derived.has(k)) { const R = await ringOf(); const p = R && R.phrases[s.pid]; if (!p) return null; derived.set(k, mnemonicToSeedSync(p)); }
+    return { seed: derived.get(k), index: s.index || 0 };
+  }
+  const watchErr = w => err('WATCH_ONLY', (w ? w.name : 'This account') + ' is watch-only: this wallet has no key for it, so it cannot sign or send. Import its recovery phrase or private key to use it.');
+  const evmOnlyErr = (w, c) => err('EVM_ONLY', (w ? w.name : 'This account') + ' was imported with a private key and has an address on EVM networks only. ' + (c ? c.name : 'This network') + ' needs a recovery phrase.');
   // non-EVM addresses of the account (public, like the EVM address): derived from the phrase while unlocked and stored; keys are not
   async function ensureNx() {
     if (!secret || !S.accounts.length) return; let ch = false;
     for (const w of S.accounts) {
       if (w.nx && NONEVM.every(c => typeof w.nx[c.id] === 'string' && w.nx[c.id])) continue;
-      const seed = seedOf(); w.nx = Object.fromEntries(NONEVM.map(c => [c.id, addressFor(c.id, seed, w.index)])); ch = true;
+      const sd = await nxSeedOf(w); if (!sd) continue;                    // private key or watch-only: EVM address only
+      w.nx = Object.fromEntries(NONEVM.map(c => [c.id, addressFor(c.id, sd.seed, sd.index)])); ch = true;
     }
     if (ch) await save('accounts');
   }
   const nxAddr = (w, id) => (w && w.nx && typeof w.nx[id] === 'string' ? w.nx[id] : null);
   // non-EVM account key for the duration of one signature; the address is checked against the stored one (tampered storage cannot redirect a send)
-  function nxKeys(w, id) {
-    const k = keysFor(id, seedOf(), w.index), a = addressFor(id, seedOf(), w.index);
+  async function nxKeys(w, id) {
+    const sd = await nxSeedOf(w); if (!sd) throw Object.assign(new Error(srcOf(w).t === 'watch' ? w.name + ' is watch-only: nothing can be sent from it.' : w.name + ' has an address on EVM networks only.'), { code: srcOf(w).t === 'watch' ? 'WATCH_ONLY' : 'EVM_ONLY' });
+    const k = keysFor(id, sd.seed, sd.index), a = addressFor(id, sd.seed, sd.index);
     if (a !== nxAddr(w, id)) throw Object.assign(new Error('Account ' + w.name + ' does not match the recovery phrase on ' + id + '. Nothing was sent.'), { code: 'BAD_VAULT' });
     return k;
   }
@@ -549,8 +602,8 @@ export function createEngine(opts = {}) {
     const ws = [...new Set([...plans, ...orders].map(x => agent(x.agentId).walletId))].map(wallet).filter(Boolean);
     const keys = {};
     for (const w of ws) {
-      const hex = toHex(mnemonicToAccount(m, { addressIndex: w.index }).getHdKey().privateKey);
-      if (privateKeyToAccount(hex).address.toLowerCase() !== String(w.address).toLowerCase()) return err('BAD_VAULT', 'Account ' + w.name + ' does not match the recovery phrase. No session started.');
+      let hex; try { hex = await keyHexOf(w, m); } catch (e) { return err('BAD_VAULT', 'Account ' + w.name + ' does not match its key. No session started.'); }
+      if (!hex) return watchErr(w);
       keys[w.id] = hex;
     }
     if (leaseOn()) await endSession('replaced');
@@ -968,6 +1021,7 @@ export function createEngine(opts = {}) {
   const nxErr = (e, verb) => (e && typeof e.code === 'string' && /^[A-Z_]+$/.test(e.code) && e.code !== 'RPC' ? err(e.code, e.message) : err('RPC', 'The network did not answer. Nothing was ' + (verb || 'sent') + '.'));
   async function nxTransferQuote(i, w, c) {
     const t = tokenOf(c.id, i.asset); if (!t) return err('BAD_ARG', 'Token is not on this network.');
+    if (srcOf(w).t === 'watch') return watchErr(w); if (srcOf(w).t === 'key') return evmOnlyErr(w, c);
     const from = nxAddr(w, c.id); if (!from) return err('LOCKED', 'Unlock the wallet to load the ' + c.name + ' address of this account.');
     const a = nxCheck(c.id, i.to); if (!a.ok) return err('BAD_ADDRESS', a.error || 'Enter a ' + c.name + ' address.');
     if (a.address === from) return err('BAD_ARG', 'You are sending to the same account.');
@@ -987,7 +1041,7 @@ export function createEngine(opts = {}) {
   async function nxTransferExecute(Q) {
     const c = nonEvmById(Q.chain), w = wallet(Q.walletId);
     if (!w || !NX[c.id]) return err('BAD_ARG', 'Unknown account or network.');
-    let keys; try { keys = nxKeys(w, c.id); } catch (e) { return err(e.code || 'BAD_VAULT', e.message); }
+    let keys; try { keys = await nxKeys(w, c.id); } catch (e) { return err(e.code || 'BAD_VAULT', e.message); }
     let r, unknown = false;
     try { r = await NX[c.id].send(Q.plan, keys); }
     catch (e) {
@@ -1019,8 +1073,8 @@ export function createEngine(opts = {}) {
     secret = { m, until: 0 }; derived.clear();
     const a0 = accountAt(0);
     S.accounts = [{ id: 'w1', name: 'Main', index: 0, address: a0.address, archived: false }];
-    S.active = 'w1'; S.agents = []; S.approvals = []; S.receipts = []; S.activity = []; S.connects = []; S.backedUp = backedUp; S.sites = []; S.plans = []; S.orders = []; S.inflight = [];
-    await save('vault', 'accounts', 'active', 'agents', 'approvals', 'receipts', 'activity', 'connects', 'backup', 'sites', 'plans', 'orders', 'inflight');
+    S.active = 'w1'; S.keyring = null; S.agents = []; S.approvals = []; S.receipts = []; S.activity = []; S.connects = []; S.backedUp = backedUp; S.sites = []; S.plans = []; S.orders = []; S.inflight = [];
+    await save('vault', 'accounts', 'active', 'keyring', 'agents', 'approvals', 'receipts', 'activity', 'connects', 'backup', 'sites', 'plans', 'orders', 'inflight');
     await ensureNx();
     emit('sites', { origins: [] });
     await touch(); emit('state', snapshot());
@@ -1141,14 +1195,17 @@ export function createEngine(opts = {}) {
     async listWallets() {
       const l = await needUnlocked(); if (l) return l; await ensureNx();
       // addresses: the account address in each network family (EVM: one for all EVM networks); paths: derivation paths from the same phrase
-      return S.accounts.map(w => ({ id: w.id, name: w.name, address: w.address, kind: 'account', archived: w.archived, index: w.index, path: "m/44'/60'/0'/0/" + w.index,
-        addresses: { evm: w.address, ...Object.fromEntries(NONEVM.map(c => [c.id, nxAddr(w, c.id)])) }, paths: { evm: "m/44'/60'/0'/0/" + w.index, ...Object.fromEntries(NONEVM.map(c => [c.id, NX_PATHS[c.id](w.index)])) } }));
+      return S.accounts.map(w => { const s = srcOf(w), ix = s.t === 'phrase' ? s.index || 0 : w.index, hd = s.t === 'main' || s.t === 'phrase';
+        return { id: w.id, name: w.name, address: w.address, kind: s.t === 'main' ? 'account' : s.t === 'phrase' ? 'imported-phrase' : s.t === 'key' ? 'imported-key' : 'watch',
+        source: s.t, canSign: s.t !== 'watch', evmOnly: !hd, archived: w.archived, index: s.t === 'main' ? w.index : null, path: hd ? "m/44'/60'/0'/0/" + ix : null, importedAt: w.importedAt || null,
+        addresses: { evm: w.address, ...Object.fromEntries(NONEVM.map(c => [c.id, hd ? nxAddr(w, c.id) : null])) }, paths: hd ? { evm: "m/44'/60'/0'/0/" + ix, ...Object.fromEntries(NONEVM.map(c => [c.id, NX_PATHS[c.id](ix)])) } : { evm: null } }; });
     },
     // next address from the same phrase (m/44'/60'/0'/0/i). The name is optional: "Account N". Keys only from the phrase in session memory.
     async createWallet(name) {
       const l = await needUnlocked(); if (l) return l;
-      if (S.accounts.length >= ACCOUNTS_MAX) return err('LIMIT', 'Up to ' + ACCOUNTS_MAX + ' accounts from one recovery phrase.');
-      const index = S.accounts.reduce((m, w) => Math.max(m, w.index), -1) + 1, a = accountAt(index);
+      const mains = S.accounts.filter(w => srcOf(w).t === 'main');
+      if (mains.length >= ACCOUNTS_MAX) return err('LIMIT', 'Up to ' + ACCOUNTS_MAX + ' accounts from one recovery phrase.');
+      const index = mains.reduce((m, w) => Math.max(m, w.index), -1) + 1, a = accountAt(index);
       name = cleanText(name, 24) || 'Account ' + (index + 1);
       const w = { id: 'w' + (index + 1), name, index, address: a.address, archived: false };
       S.accounts.push(w); await save('accounts'); await ensureNx(); emit('state', snapshot()); return { ok: true, id: w.id, address: w.address, index, name, addresses: { evm: w.address, ...w.nx } };
@@ -1158,6 +1215,65 @@ export function createEngine(opts = {}) {
       const w = wallet(id); if (!w) return err('BAD_ARG', 'Unknown account.');
       const n = cleanText(name, 24); if (!n) return err('BAD_ARG', 'Give the account a name.');
       w.name = n; await save('accounts'); emit('state', snapshot()); return { ok: true, name: n };
+    },
+    // v0.2.6: add an existing wallet. i: { kind:'phrase', phrase, index? } | { kind:'key', key } | { kind:'watch', address }; i.name optional.
+    // A phrase adds account `index` (0 by default) of that phrase; a key adds one EVM account; watch adds an address without a key.
+    // The new account becomes the current one. Phrases and keys go to the keyring (encrypted), never to plain storage.
+    async importAccount(i) {
+      const l = await needUnlocked(); if (l) return l;
+      i = i || {}; const kind = String(i.kind || '');
+      if (!['phrase', 'key', 'watch'].includes(kind)) return err('BAD_ARG', 'Choose how to add the wallet: recovery phrase, private key or watch an address.');
+      if (S.accounts.filter(w => srcOf(w).t !== 'main').length >= IMPORTS_MAX) return err('LIMIT', 'Up to ' + IMPORTS_MAX + ' imported accounts. Remove one first.');
+      const R = kind === 'watch' ? null : await ringOf(); let address, src, secretAdd = null;
+      if (kind === 'phrase') {
+        const m = normPhrase(i.phrase), n = m ? m.split(' ').length : 0;
+        if (n !== 12 && n !== 24) return err('BAD_ARG', 'A recovery phrase has 12 or 24 words. This one has ' + n + '.');
+        const unknown = m.split(' ').findIndex(w => !bip39en.includes(w));
+        if (unknown >= 0) return err('BAD_ARG', 'Word ' + (unknown + 1) + ' is not a recovery phrase word. Check its spelling.', { word: unknown + 1 });
+        if (!validateMnemonic(m, bip39en)) return err('BAD_CHECKSUM', 'The words do not add up (checksum). One word is wrong or out of order.');
+        if (m === secret.m) return err('MAIN_PHRASE', 'This is the recovery phrase of this wallet. Use Create account to add its next address.');
+        const index = i.index == null || i.index === '' ? 0 : Number(i.index);
+        if (!Number.isInteger(index) || index < 0 || index > 99) return err('BAD_ARG', 'Account number: 0 to 99.');
+        let pid = Object.keys(R.phrases).find(k => R.phrases[k] === m); if (!pid) { pid = uid('ph'); secretAdd = ['phrases', pid, m]; }
+        address = mnemonicToAccount(m, { addressIndex: index }).address; src = { t: 'phrase', pid, index };
+      } else if (kind === 'key') {
+        let k = String(i.key || '').trim(); if (/^[0-9a-fA-F]{64}$/.test(k)) k = '0x' + k;
+        if (!/^0x[0-9a-fA-F]{64}$/.test(k)) return err('BAD_ARG', 'A private key is 64 hex characters, with or without 0x.');
+        k = k.toLowerCase(); let a; try { a = privateKeyToAccount(k); } catch (e) { return err('BAD_ARG', 'That is not a valid private key.'); }
+        let kid = Object.keys(R.keys).find(x => R.keys[x] === k); if (!kid) { kid = uid('pk'); secretAdd = ['keys', kid, k]; }
+        address = a.address; src = { t: 'key', kid };
+      } else {
+        const t = String(i.address || '').trim(); if (!ADDR_RE.test(t)) return err('BAD_ARG', 'Enter an EVM address: 0x and 40 letters or digits.');
+        address = getAddress(t); src = { t: 'watch' };
+      }
+      const dup = S.accounts.find(w => String(w.address).toLowerCase() === address.toLowerCase());
+      if (dup) return err('DUPLICATE', 'This address is already in your wallet as ' + dup.name + '.', { id: dup.id });
+      if (secretAdd) { const data = { phrases: { ...R.phrases }, keys: { ...R.keys } }; data[secretAdd[0]][secretAdd[1]] = secretAdd[2]; await ringSave(data); }
+      const label = kind === 'phrase' ? 'Imported' : kind === 'key' ? 'Key' : 'Watch';
+      const name = cleanText(i.name, 24) || label + ' ' + (S.accounts.filter(w => srcOf(w).t === kind).length + 1);
+      const w = { id: uid('w'), name, index: null, address, archived: false, src, importedAt: now() };
+      S.accounts.push(w); S.active = w.id; await save('accounts', 'active'); await ensureNx();
+      await pushActivity({ kind: 'account', walletId: w.id, title: kind === 'watch' ? 'Watching an address' : 'Wallet imported', detail: name + ' · ' + address.slice(0, 6) + '…' + address.slice(-4) + (kind === 'key' ? ' · EVM networks only' : kind === 'watch' ? ' · watch-only' : '') });
+      emit('state', snapshot()); return { ok: true, id: w.id, name, address, kind: kind === 'phrase' ? 'imported-phrase' : kind === 'key' ? 'imported-key' : 'watch' };
+    },
+    // remove an imported or watch-only account (not the main phrase's accounts). Its phrase or key leaves the keyring when no other account uses it.
+    async removeAccount(id) {
+      const l = await needUnlocked(); if (l) return l;
+      const w = wallet(id); if (!w) return err('BAD_ARG', 'Unknown account.');
+      const s = srcOf(w); if (s.t === 'main') return err('NOT_ALLOWED', 'Accounts of your recovery phrase cannot be removed. You can rename them.');
+      const ags = S.agents.filter(a => a.walletId === w.id && !a.killed); if (ags.length) return err('HAS_AGENTS', 'Agent ' + ags[0].name + ' uses this account. Disconnect its agents first.');
+      if (S.plans.some(x => liveItem(x) && agent(x.agentId) && agent(x.agentId).walletId === w.id)) return err('HAS_AGENTS', 'A running plan uses this account. Cancel it first.');
+      S.accounts = S.accounts.filter(x => x.id !== w.id);
+      if (s.t !== 'watch') {
+        const R = await ringOf(), data = { phrases: { ...R.phrases }, keys: { ...R.keys } };
+        if (s.t === 'phrase' && !S.accounts.some(x => srcOf(x).t === 'phrase' && srcOf(x).pid === s.pid)) delete data.phrases[s.pid];
+        if (s.t === 'key' && !S.accounts.some(x => srcOf(x).t === 'key' && srcOf(x).kid === s.kid)) delete data.keys[s.kid];
+        derived.delete('acc:' + w.id); if (s.t === 'phrase') derived.delete('seed:' + s.pid);
+        await ringSave(data);
+      }
+      if (S.active === w.id) S.active = (S.accounts.find(x => srcOf(x).t === 'main') || S.accounts[0]).id;
+      await save('accounts', 'active'); await pushActivity({ kind: 'account', title: 'Account removed', detail: w.name + ' · ' + w.address.slice(0, 6) + '…' + w.address.slice(-4) });
+      emit('state', snapshot()); return { ok: true };
     },
     listChains: () => ALL_CHAINS.map(c => ({ id: c.id, name: c.name, chainId: c.chainId, symbol: c.symbol, family: c.family, testnet: !!c.testnet, enabled: !!c.enabled, explorer: c.explorer, logo: c.logo || null, rpc: c.rpc || null, rpcFallback: (c.rpcFallback || []).slice(),
       group: c.group || (c.testnet ? 'test' : 'main'), mainnet: !!c.enabled && !c.testnet, swap: !!DEX[c.id], gas: c.gas || null, l1Fee: c.l1Fee || null,
@@ -1219,7 +1335,8 @@ export function createEngine(opts = {}) {
       const token = passTokenOf(); if (!token) return err('SOON', 'The TIDE token is not live yet.');
       if (!S.pass || S.pass.token !== token || !S.pass.top || !S.pass.tier) return err('NO_PASS', 'No Tide Pass tier on this wallet yet.');
       const w = S.accounts.find(x => String(x.address).toLowerCase() === String(S.pass.top).toLowerCase()); if (!w) return err('NO_PASS', 'The holding account is not in this wallet any more.');
-      const acc = accountAt(w.index), ts = now(), nonce = toHex(crypto.getRandomValues(new Uint8Array(12))).slice(2);
+      let acc; try { acc = await signerOf(w); } catch (e) { return err('BAD_VAULT', e.message); } if (!acc) return watchErr(w);
+      const ts = now(), nonce = toHex(crypto.getRandomValues(new Uint8Array(12))).slice(2);
       const message = proofMessage(acc.address, ts, nonce);
       return { ok: true, address: acc.address, message, signature: await acc.signMessage({ message }) };
     },
@@ -1310,7 +1427,7 @@ export function createEngine(opts = {}) {
     // ---------- send ----------
     async transferQuote(i) {
       const l = await needUnlocked(); if (l) return l;
-      i = i || {}; const w = wallet(i.walletId || S.active); if (!w) return err('BAD_ARG', 'Unknown account.');
+      i = i || {}; const w = wallet(i.walletId || S.active); if (!w) return err('BAD_ARG', 'Unknown account.'); if (srcOf(w).t === 'watch') return watchErr(w);
       const nc = nonEvmById(i.chain); if (nc) { await ensureNx(); return nxTransferQuote(i, w, nc); }
       const dis = disabledChain(i.chain); if (dis) return dis;
       const c = chainById(i.chain); if (!c) return err('BAD_ARG', 'Unknown network.');
@@ -1338,7 +1455,7 @@ export function createEngine(opts = {}) {
         if (now() - Q.at > Q.ttlSec * 1000) { delete quotes[quoteId]; return err('QUOTE_EXPIRED', 'Quote expired. Ask for a new one.'); }
         delete quotes[quoteId];
         if (Q.nonEvm) return nxTransferExecute(Q);
-        const c = chainById(Q.chain), w = wallet(Q.walletId), acc = accountAt(w.index);
+        const c = chainById(Q.chain), w = wallet(Q.walletId); let acc; try { acc = await signerOf(w); } catch (e) { return err('BAD_VAULT', e.message); } if (!acc) return watchErr(w);
         const { hash, unknown } = await send(c, acc, Q.q, null, { kind: 'send' });
         const a = await pushActivity({ kind: 'send', asset: Q.asset, title: unknown ? 'Send ' + Q.asset + ': status unknown' : 'Sent ' + Q.asset, detail: Q.amount + ' ' + Q.asset + ' to ' + Q.to.slice(0, 6) + '…' + Q.to.slice(-4) + ' on ' + c.name, usd: Q.valueUsd, status: unknown ? 'unknown' : 'pending', hash, chain: c.id, walletId: w.id, amount: Number(Q.amount),
           to: Q.to, toAddr: Q.to, fromAddr: w.address, feeEst: Q.fee.gasNative, feeSymbol: c.symbol });
@@ -1365,6 +1482,7 @@ export function createEngine(opts = {}) {
       const chains = (p.chains || ['base-sepolia']).filter(c => agentChainOk(chainById(c))); if (!chains.length) return err('BAD_ARG', 'Pick at least one network.');
       const allow = (p.allowlist || []).filter(x => x && ADDR_RE.test(String(x.address || '')) && agentChainOk(chainById(x.chain))).map(x => ({ chain: x.chain, address: getAddress(x.address), label: String(x.label || '').slice(0, 30) }));
       const walletId = p.walletId && wallet(p.walletId) ? p.walletId : S.active;
+      if (srcOf(wallet(walletId)).t === 'watch') return err('WATCH_ONLY', 'An agent needs an account this wallet can sign for. ' + wallet(walletId).name + ' is watch-only: pick another account.');
       const swapTokens = p.swapTokens == null ? [] : cleanSwapTokens(p.swapTokens); if (!swapTokens) return err('BAD_ARG', 'Swap tokens: up to ' + SWAP_TOKENS_MAX + ' symbols from the test networks.');
       const a = { id: uid('ag'), name, walletId, dailyLine: line, spentToday: 0, day: day(now()), approveAbove: apv, requireSource: true, chains, allowlist: allow, paused: false, killed: false, createdAt: now(), origins: [],
         canSwap: p.canSwap != null ? !!p.canSwap : T ? T.canSwap : false, swapTokens, perTxLimit: T ? T.perTxLimit : null, weekLine: null, monthLine: null, hours: null, accessUntil: null, accessFor: 'forever', timelockSec: null, pausedBy: null, spentWeek: 0, spentMonth: 0, week: weekOf(now()), month: monthOf(now()), refused: {},
@@ -1941,7 +2059,7 @@ export function createEngine(opts = {}) {
   }
   async function swapQuote(i) {
     const l = await needUnlocked(); if (l) return l;
-    i = i || {}; const w = wallet(i.walletId || S.active); if (!w) return err('BAD_ARG', 'Unknown account.');
+    i = i || {}; const w = wallet(i.walletId || S.active); if (!w) return err('BAD_ARG', 'Unknown account.'); if (srcOf(w).t === 'watch') return watchErr(w);
     const nc = nonEvmById(i.chain); if (nc) return err('NO_DEX', 'Swaps on ' + nc.name + ' — soon. Sending and receiving ' + nc.name + ' work now.', { reason: 'nonevm' });
     const dis = disabledChain(i.chain); if (dis) return dis;
     const c = chainById(i.chain), d = c && DEX[c.id]; if (!c) return err('BAD_ARG', 'Unknown network.'); if (!d) return err('NO_DEX', NO_DEX_MSG, { reason: 'no_dex' });
@@ -1986,7 +2104,7 @@ export function createEngine(opts = {}) {
       if (Q.errors.length) return err('BAD_ARG', Q.errors[0]);
       if (now() - Q.at > Q.ttlSec * 1000) { delete quotes[quoteId]; return err('QUOTE_EXPIRED', 'Quote expired. Ask for a new one.'); }
       delete quotes[quoteId];
-      const c = chainById(Q.chain), w = wallet(Q.walletId), acc = accountAt(w.index);
+      const c = chainById(Q.chain), w = wallet(Q.walletId); let acc; try { acc = await signerOf(w); } catch (e) { return err('BAD_VAULT', e.message); } if (!acc) return watchErr(w);
       const r = await doSwap(c, acc, Q, 'swap'); if (!r.ok) return r;
       const hash = r.hash;
       const a = await pushActivity({ kind: 'swap', from: Q.from, to: Q.to, title: (r.unknown ? 'Swap ' : 'Swapped ') + Q.from + ' to ' + Q.to + (r.unknown ? ': status unknown' : ''), detail: Q.amount + ' ' + Q.from + ' to about ' + Q.receive + ' ' + Q.to + ' (at least ' + Q.receiveMin + ') on ' + c.name, usd: Q.valueUsd || Q.receiveUsd, status: r.unknown ? 'unknown' : 'pending', hash, chain: c.id, walletId: w.id, amount: Number(Q.amount),
@@ -2186,7 +2304,8 @@ export function createEngine(opts = {}) {
   // and check the rate against the reference price once more (PRICE_DEVIATION). x: { planId, orderId, stepKey, stepId }, a plan step or order
   async function agentSwapSend(a, act, approvalId, q, x) {
     x = x || {};
-    const c = chainById(act.chain), F = tokenOf(c.id, act.from), T = tokenOf(c.id, act.to), w = wallet(a.walletId) || wallet(S.active), acc = x.acc || accountAt(w.index);   // x.acc: account from the trading session lease
+    const c = chainById(act.chain), F = tokenOf(c.id, act.from), T = tokenOf(c.id, act.to), w = wallet(a.walletId) || wallet(S.active);
+    let acc; try { acc = x.acc || await signerOf(w); } catch (e) { return err('BAD_VAULT', e.message); } if (!acc) return watchErr(w);   // x.acc: account from the trading session lease
     if (!F || !T) return err('BAD_ARG', 'Token is not on this network. Nothing was swapped.');
     const bl = await inflightBlock(c, acc.address); if (bl) return bl;    // the previous signature from this account is not settled yet
     const raw = parseUnits(amountStr(act.amount, F.decimals), F.decimals), pc = rpcFor(c);
@@ -2632,7 +2751,8 @@ export function createEngine(opts = {}) {
   }
   async function pay(a, act, approvalId, x) {                             // a real agent payment: USDC from its wallet; x is a plan step { planId, stepKey, stepId }
     x = x || {};
-    const c = chainById(act.chain), t = agentUsdc(c), w = wallet(a.walletId) || wallet(S.active), acc = x.acc || accountAt(w.index);   // x.acc: account from the trading session lease
+    const c = chainById(act.chain), t = agentUsdc(c), w = wallet(a.walletId) || wallet(S.active);
+    let acc; try { acc = x.acc || await signerOf(w); } catch (e) { return err('BAD_VAULT', e.message); } if (!acc) return watchErr(w);   // x.acc: account from the trading session lease
     if (!t) return err('BAD_ARG', 'No official USDC on ' + c.name + '. Nothing was paid.');
     const bl = await inflightBlock(c, acc.address); if (bl) return bl;    // the previous signature from this account is not settled yet
     const raw = parseUnits(amountStr(act.amount, t.decimals), t.decimals), to = getAddress(act.to);
