@@ -78,10 +78,10 @@ try {
   const zip = path.join(TMP, 'tide-wallet-' + man.version + '.zip');
   ok('pack: ' + path.basename(zip) + ' ' + (fs.existsSync(zip) ? Math.round(fs.statSync(zip).size / 1024) + ' KB' : 'missing'), fs.existsSync(zip) && fs.statSync(zip).size < 10 * 1024 * 1024);
 
-  // 5. Chromium: release build, a normal wallet import, chat: both choices of the first notice (by default, if playwright is present)
+  // 5. Chromium: release build, a normal wallet import, chat: the first notice (Continue) and a quick button answered on the device (by default, if playwright is present)
   const must = process.argv.includes('--smoke'), skip = process.argv.includes('--no-smoke');
   let hasPw = false; try { createRequire(import.meta.url).resolve('playwright'); hasPw = true; } catch (e) { /* none */ }
-  if (!skip && (must || hasPw)) { await smoke(D, 'continue'); await smoke(D, 'offline'); }
+  if (!skip && (must || hasPw)) { await smoke(D, 'continue'); await smoke(D, 'quick'); }
   else console.log('SKIP smoke in Chromium: ' + (skip ? '--no-smoke' : 'playwright not found (set NODE_PATH, or pass --smoke to require it)'));
 } catch (e) { ok('check-release crashed: ' + (e && e.stderr ? String(e.stderr) : e && e.stack || e), false); }
 finally { fs.rmSync(TMP, { recursive: true, force: true }); }
@@ -109,8 +109,26 @@ async function smoke(D, choice) {
     await p.click('button:text-is("Import")'); await p.waitForSelector('.tw-acts', { timeout: 30000 });
     await p.click('[data-tw=nav-chat]'); await p.waitForSelector('[data-tw=chat-input]');
     // first message: the wallet asks how the chat should work (the notice is visible at once or after Enter)
-    const pick = choice === 'offline' ? '[data-tw=chat-notice-offline]' : '[data-tw=chat-notice-ok]';
+    const pick = '[data-tw=chat-notice-ok]';
     const n0 = await p.locator('[data-tw=msg-bot]').count();
+    if (choice === 'quick') {
+      // model-first release (0.2.3+): quick buttons answer on the device without the notice; the notice has only Continue
+      await p.waitForSelector('[data-tw=quick-help]', { state: 'visible', timeout: 10000 });
+      const before = proxyReqs.length;
+      await p.click('[data-tw=quick-help]');
+      await p.waitForFunction(k => document.querySelectorAll('[data-tw=msg-bot]').length > k, n0, { timeout: 15000 });
+      await p.waitForTimeout(1000);
+      const help = await p.locator('[data-tw=msg-bot]').last().textContent();
+      const real = errs.filter(e => !/Failed to load resource|net::ERR_|ERR_NAME_NOT_RESOLVED|ERR_CONNECTION/.test(e));
+      ok(tag + 'Help answers on the device: zero requests to the chat proxy (' + (proxyReqs.length - before) + '), no page errors', help && help.trim().length > 20 && proxyReqs.length === before && real.length === 0, { help: (help || '').slice(0, 80), real });
+      if (CHAT_PROXY) {
+        await p.click('[data-tw=chat-input]'); await p.keyboard.type('How do rails work?');
+        if (!(await p.locator(pick).count())) await p.keyboard.press('Enter');
+        await p.waitForSelector(pick, { timeout: 8000 });
+        ok(tag + 'first-message notice has no Offline only button', (await p.locator('[data-tw=chat-notice-offline]').count()) === 0);
+      }
+      return;
+    }
     await p.click('[data-tw=chat-input]'); await p.keyboard.type('How do rails work?');
     let noticed = false;
     if (CHAT_PROXY) {
@@ -126,9 +144,8 @@ async function smoke(D, choice) {
     const ms = Date.now() - t0;
     await p.waitForTimeout(1500);
     const reply = await p.locator('[data-tw=msg-bot]').last().textContent();
-    ok(tag + 'chat answers (' + ms + ' ms, ' + (choice === 'offline' ? 'on this device' : 'proxy unreachable: offline/local reply') + ')', reply && reply.trim().length > 20, reply);
+    ok(tag + 'chat answers (' + ms + ' ms, proxy unreachable: failure reply with Try again)', reply && reply.trim().length > 20, reply);
     const real = errs.filter(e => !/Failed to load resource|net::ERR_|ERR_NAME_NOT_RESOLVED|ERR_CONNECTION/.test(e));
-    if (choice === 'offline') ok(tag + 'Offline only: zero requests to the chat proxy (' + proxyReqs.length + '), no page errors', proxyReqs.length === 0 && real.length === 0, { proxyReqs, real });
-    else ok(tag + 'no page errors; network noise ' + errs.length + ' line(s), proxy request failures ' + netFails.length + ' (at most 2)', real.length === 0 && netFails.length <= 2, { real, netFails });
+    ok(tag + 'no page errors; network noise ' + errs.length + ' line(s), proxy request failures ' + netFails.length + ' (at most 2)', real.length === 0 && netFails.length <= 2, { real, netFails });
   } finally { await ctx.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 }

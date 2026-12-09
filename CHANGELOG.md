@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.5 — 2026-12-09
+
+- Chat guide answers no longer mention an "Offline only" setting: the release build has had no offline-only mode since 0.2.3. The guide now says which questions are answered on the device (quick buttons, guide, refusal explanations) and that the Tide Hub tab reads the news feed from the server.
+- No other changes to the wallet, the rails or the agent API.
+- Source: tag `v0.2.5`. Package `tide-wallet-0.2.5.zip`, SHA-256 `35d33c2c8d195ee7a7a7c1a8ba358e3f5e701fb8ad82f920bbf3ceb4442b669e`.
+
 ## 0.2.4 — 2026-12-09
 
 - Fix: `tide_swap` from `window.tide` now passes `slippageBps` to the rails, so an agent site that asks for more than its limit gets `SLIPPAGE_LIMIT` (before, the value was dropped and the safe 0.5 % default was always used). Found by the on-chain proof run, covered by a test.
