@@ -103,7 +103,7 @@ Model-first (release builds since 0.2.3): the quick buttons, guide and FAQ quest
 `extension/build.mjs` bundles the entry points with esbuild and copies the static files. The build fails if:
 
 - a bundle contains `eval(` or `new Function(`, or loads a remote script;
-- CSP `connect-src` or `host_permissions` differ from the node hosts in `chains.js` plus `https://coins.llama.fi` (the chat server origin `CHAT_PROXY` is added to `connect-src` only);
+- CSP `connect-src` differs from the node hosts in `chains.js` plus `https://coins.llama.fi` (the chat server origin `CHAT_PROXY` is added to `connect-src` only);
 - an icon is missing.
 
 `npm run pack` = release build + `tools/check-release.mjs` (no localhost in CSP, no source maps, no local paths, no `console.log`, …) + store zip.

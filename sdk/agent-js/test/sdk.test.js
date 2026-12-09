@@ -218,3 +218,42 @@ test('UNCERTAIN / PENDING_UNKNOWN: never retried (even if listed in retry.on), c
   assert.equal(w.st.calls.filter(c => c.method === 'tide_propose').length, n1 + 1);
   assert.equal((await pay(t, { idempotencyKey: 'k-p' })).status, 'sent', 'nothing was signed: the same key may be used once the wallet resolves it');
 });
+
+// ---------- x402: tide.fetch pays a 402 through the wallet and retries once ----------
+function x402Wallet(mode) {
+  const w = fakeWallet({ connected: true, rateMax: 1000 }), inner = w.request.bind(w), calls = [];
+  w.request = async q => {
+    calls.push(q.method);
+    if (q.method === 'tide_x402') {
+      if (mode === 'refused') return { ok: false, verdict: 'refused', rail: 'chart', code: 'X402_OFF', message: 'API payments are off.' };
+      if (mode === 'pending') return { ok: true, verdict: 'needs_approval', approvalId: 'ap-x', expiresAt: Date.now() + 2000 };
+      return { ok: true, verdict: 'allowed', receipt: { id: 'rc-x', payment: { header: 'PAYMENT-SIGNATURE', value: 'cGFpZA==' } }, payment: { header: 'PAYMENT-SIGNATURE', value: 'cGFpZA==' } };
+    }
+    if (q.method === 'tide_status' && q.params.approvalId === 'ap-x') return { ok: true, status: 'approved', expiresAt: Date.now() + 2000, receipt: { id: 'rc-x', payment: { header: 'PAYMENT-SIGNATURE', value: 'cGFpZA==' } } };
+    return inner(q);
+  };
+  return { w, calls };
+}
+function apiFetch() {
+  const seen = [];
+  const f = async (url, init) => {
+    const h = new Headers((init && init.headers) || {}); seen.push(h.get('PAYMENT-SIGNATURE'));
+    if (h.get('PAYMENT-SIGNATURE') === 'cGFpZA==') return new Response('{"temp":21}', { status: 200, headers: { 'PAYMENT-RESPONSE': 'c2V0dGxlZA==' } });
+    return new Response('{}', { status: 402, headers: { 'PAYMENT-REQUIRED': 'eyJ4NDAyVmVyc2lvbiI6Mn0=' } });
+  };
+  return { f, seen };
+}
+test('x402: fetch pays a 402 and retries once with PAYMENT-SIGNATURE; other statuses pass untouched', async () => {
+  const { w, calls } = x402Wallet('allowed'); const t = await TideAgent.connect({ provider: w, name: 'Test bot', ...FAST }); const { f, seen } = apiFetch();
+  const r = await t.fetch('https://api.weather.example/v1/today', { method: 'GET' }, { fetch: f });
+  assert.equal(r.status, 200); assert.deepEqual(await r.json(), { temp: 21 }); assert.deepEqual(seen, [null, 'cGFpZA==']);
+  assert.equal(r.tidePayment.settlement, 'c2V0dGxlZA=='); assert.ok(calls.includes('tide_x402'));
+  const plain = await t.fetch('https://x.example', {}, { fetch: async () => new Response('ok', { status: 200 }) }); assert.equal(plain.status, 200);
+});
+test('x402: a new API waits for the owner, then the call goes through; a refusal throws and nothing is retried', async () => {
+  const p = x402Wallet('pending'); const t = await TideAgent.connect({ provider: p.w, name: 'Test bot', ...FAST }); const a = apiFetch();
+  const r = await t.fetch('https://api.weather.example/v1/today', {}, { fetch: a.f }); assert.equal(r.status, 200); assert.ok(p.calls.includes('tide_status'));
+  const q = x402Wallet('refused'); const t2 = await TideAgent.connect({ provider: q.w, name: 'Test bot', ...FAST }); const b = apiFetch();
+  await assert.rejects(t2.fetch('https://api.weather.example/v1/today', {}, { fetch: b.f }), e => e instanceof TideError && e.code === 'X402_OFF');
+  assert.equal(b.seen.length, 1, 'no paid retry after a refusal');
+});

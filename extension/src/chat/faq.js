@@ -338,6 +338,74 @@ export const FAQ = [
     "ru": "Tide Pass — это то, что даёт будущий токен TIDE внутри кошелька. TIDE будет в Robinhood Chain; пока его нет, в Hub написано «Soon». Кошелёк сам смотрит вашу долю от всего выпуска TIDE на своих аккаунтах, ничего не уходит с устройства. Уровни: Ripple (0.01% выпуска): кольцо холдера, тема Abyss, запас сообщений ассистента после общего дневного лимита. Current (0.1%): ещё 40 открытых планов и ордеров на агента, торговые сессии до 48 ч, тема Coral, вдвое больше сообщений в минуту. Tide (0.5%): 60 планов и ордеров на агента, сессии до 72 ч, все темы, ранние посты и голосование по роадмапу. Всё, что есть сейчас, остаётся у всех; уровень только добавляет. Для запаса ассистента и голосования нужно «Link pass» в Hub: кошелёк подписывает обычное сообщение аккаунтом, где лежит TIDE, и передаёт серверу Tide Wallet этот один адрес, без транзакции. Пасс открывает только функции продукта: никаких выплат, доходности и доли комиссий. Открыть: баннер на главной или кнопка ниже."
   },
   {
+    "id": "tide_points",
+    "q": "What are Tide Points and how do I earn them?",
+    "keys": [
+      "tide points",
+      "points",
+      "очки",
+      "поинты",
+      "баллы",
+      "earn",
+      "заработать",
+      "rewards",
+      "награды",
+      "ревард",
+      "реварды",
+      "leaderboard",
+      "лидеры",
+      "airdrop",
+      "эирдроп",
+      "дроп"
+    ],
+    "actions": [
+      "hub"
+    ],
+    "a": "Tide Points are earned for things our server can check and for work the team rewards, and they unlock wallet features without holding TIDE. Open Tide Hub → Tide Points → Link: the wallet signs a plain-text message with one account (no transaction, costs nothing). Linking gives 100 points once; a roadmap vote gives 10 (from 500 points, once per poll); bug and security reports give 50 to 1000, set by the team; quests are listed in the Hub; an invite gives 50 (and 25 to the invited wallet) once that wallet makes 3 transactions; an agent payment through Tide on a mainnet gives 5, checked on chain. Automatic points are capped at 300 a week. 500 points open the Ripple perks (themes, holder ring, roadmap votes); 2000 add early posts. Points unlock features only: no payouts and no conversion to tokens is promised. Only the linked address and its points are on our server; chat messages are never tied to it. Unlink in the Hub removes the token from the device.",
+    "ru": "Tide Points начисляются за то, что наш сервер может проверить сам, и за работу, которую отмечает команда, и открывают функции кошелька без TIDE. Tide Hub → Tide Points → Link: кошелёк подписывает текстовое сообщение одним аккаунтом (не транзакция, бесплатно). Привязка даёт 100 очков один раз; голос в опросе о планах — 10 (с 500 очков, один раз на опрос); отчёт об ошибке или уязвимости — от 50 до 1000, решает команда; задания и гайды объявляются в Hub. Автоматических очков не больше 300 в неделю. 500 очков открывают перки Ripple (темы, кольцо, голосования), 2000 — ещё и ранние посты. Очки открывают только функции: никаких выплат и обмена на токены не обещается. На нашем сервере только привязанный адрес и его очки; сообщения чата с ним не связаны. Unlink в Hub удаляет токен с устройства."
+  },
+  {
+    "id": "x402",
+    "q": "Can my agent pay for APIs (x402)?",
+    "keys": [
+      "x402",
+      "402",
+      "pay api",
+      "paid api",
+      "api payment",
+      "оплата api",
+      "платный api",
+      "pay per call",
+      "facilitator"
+    ],
+    "actions": [
+      "agents"
+    ],
+    "a": "Yes, if you allow it. Open the agent's card → API payments (x402) and turn it on. When an API answers 402 Payment Required, the agent asks the wallet; the wallet checks the same lines and limits, and a new API waits for you with Always allow this API. It signs a USDC payment for exactly that amount to that API, valid a few minutes; the API's payment service sends it on chain. Only the official USDC on the agent's networks, and only one payee per payment.",
+    "ru": "Да, если вы разрешите. Карточка агента → API payments (x402) → включить. Когда API отвечает 402 Payment Required, агент спрашивает кошелёк; кошелёк проверяет те же линии и лимиты, а новый API ждёт вас с кнопкой Always allow this API. Кошелёк подписывает оплату в USDC ровно на эту сумму этому API, на несколько минут; в сеть её отправляет платёжный сервис API. Только официальный USDC в сетях агента и один получатель на платёж."
+  },
+  {
+    "id": "phone_alerts",
+    "q": "Can I answer agent requests from my phone?",
+    "keys": [
+      "phone",
+      "телефон",
+      "telegram",
+      "телеграм",
+      "alerts",
+      "уведомления",
+      "push",
+      "notify",
+      "decline from phone",
+      "отклонить с телефона"
+    ],
+    "actions": [
+      "inbox"
+    ],
+    "a": "Yes, through Telegram: Menu → Phone alerts → Link Telegram, then press Start in the bot chat. When an agent asks above your line, the phone shows the agent, amount, coin and network (no addresses). From the phone you can Decline that request or Stop all agents. Approving is only in the wallet, in your browser: our server can never make the wallet send anything. Alerts arrive while the browser is open. Unlink in the same place.",
+    "ru": "Да, через Telegram: Меню → Phone alerts → Link Telegram, затем Start в чате бота. Когда агент просит больше вашей линии, на телефон приходит агент, сумма, монета и сеть (без адресов). С телефона можно отклонить запрос или остановить всех агентов (Stop all). Одобрить можно только в кошельке, в браузере: наш сервер не может заставить кошелёк что-то отправить. Уведомления приходят, пока браузер открыт. Отвязать там же."
+  },
+  {
     "id": "networks",
     "q": "Which networks and coins are supported?",
     "keys": [

@@ -11,6 +11,10 @@ export class TideBridgeClient {
   check(p: CheckParams): Promise<CheckResult>;
   pay(p: Omit<PayParams, 'signal'>): Promise<Sent | Refused | BridgePending | Final>;
   swap(p: Omit<SwapParams, 'signal'>): Promise<Sent | Refused | BridgePending | Final>;
+  /** x402 through the bridge: the wallet signs the API payment if the rails allow; sent results carry payment { header, value }. */
+  x402(p: { url: string; header?: string; body?: unknown; what?: string; idempotencyKey?: string; waitForApproval?: boolean }): Promise<Sent | Refused | BridgePending | Final>;
+  /** fetch that pays a 402 through the wallet (one retry with the payment header). Rejects with err.code when not paid. */
+  fetchPaid(url: string | URL, init?: RequestInit, opt?: { what?: string; waitForApproval?: boolean; fetch?: typeof fetch }): Promise<Response>;
   status(approvalId: string): Promise<{ status: string; expiresAt?: number; receipt?: any }>;
   wait(approvalId: string, expiresAt?: number): Promise<Final>;
   /** trading: POST /v1/plan · GET /v1/plans · POST /v1/plan/cancel · POST /v1/order · GET /v1/orders · POST /v1/order/cancel · GET /v1/report?days=7|30 */

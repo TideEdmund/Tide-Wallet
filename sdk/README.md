@@ -155,6 +155,15 @@ How the SDK behaves:
 - **Idempotency.** The same `idempotencyKey` is sent at most once per session. A repeat returns the earlier answer with `replayed: true`. The same key with different parameters fails with `IDEMPOTENCY_MISMATCH`. If the outcome is unknown (`UNAVAILABLE`/`TIMEOUT`/`UNCERTAIN` on a payment), the next call with that key fails with `IDEMPOTENCY_UNKNOWN` and nothing is sent. If the wallet guarantees nothing was sent (`BUSY`, `RPC`, `LOCKED`, …), the key is freed. The bridge keeps its own key table on disk (`~/.tide-bridge/idem.json`, next to the token, file mode 0600), so keys survive a bridge-tab reload and a bridge restart: a key that was in flight when the bridge stopped answers `IDEMPOTENCY_UNKNOWN`; a done key replays its stored answer. In-flight and unknown keys are never evicted; done keys are dropped after 7 days or beyond 2000 (oldest first).
 - **Timeouts.** A read that gets lost is retried after 10 s. A lost payment ends after 120 s as `TIMEOUT`, which means the outcome is unknown and it is not retried.
 
+### Paying APIs (x402)
+
+```js
+const res = await tide.fetch('https://api.example.com/weather');   // a 402 is paid through the wallet's rails, then retried once
+const data = await res.json();                                     // res.tidePayment = { receipt, settlement }
+```
+
+`tide.x402({ url, header | body })` is the low-level call. A new API waits for the owner (*Always allow this API*). A refusal throws `TideError` with the rail's code (`X402_OFF`, `NO_OFFER`, `LINE_REACHED`, …). Node: `client.fetchPaid(url)` through the bridge (`POST /v1/x402`). MCP: the `tide_fetch_paid` tool.
+
 ## Bridge HTTP API (`tide-bridge`)
 
 Every `/v1` route needs `Authorization: Bearer <token>`. JSON in and out, with the same shapes as the SDK. A refusal comes back as **HTTP 200**.

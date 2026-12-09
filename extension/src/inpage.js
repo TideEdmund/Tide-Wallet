@@ -2,7 +2,7 @@
 // a request goes via window.postMessage to the extension content script, and from there to the service worker.
 //   await window.tide.request({ method: 'tide_connect', params: { name, reason } })
 // Methods: tide_connect, tide_info, tide_propose, tide_swap, tide_check, tide_status, tide_disconnect,
-// tide_plan, tide_plans, tide_plan_cancel, tide_order, tide_orders, tide_order_cancel, tide_report (see docs/AGENT-API.md).
+// tide_plan, tide_plans, tide_plan_cancel, tide_order, tide_orders, tide_order_cancel, tide_report, tide_x402 (see docs/AGENT-API.md).
 (function () {
   'use strict';
   if (window.tide) return;

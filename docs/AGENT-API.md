@@ -29,10 +29,11 @@ const r = await t.request({ method: 'tide_connect', params: { name: 'Shopping bo
 
 `window.tide` is a frozen object `{ isTide: true, version: '1', request }`. `request()` **always resolves**: errors come back as `{ ok: false, code, message }`, rail decisions as a `verdict`. A complete example page: [`extension/examples/agent.html`](../extension/examples/agent.html).
 
-## Methods (14)
+## Methods (15)
 
 | Method | params | Answer |
 |---|---|---|
+| `tide_x402` | `{url, header?, body?, what?}` | API payment (x402): `{verdict:'allowed', payment:{header, value}, receipt}` · `needs_approval` · `refused` (see *API payments* below) |
 | `tide_connect` | `{name?, reason?}` | `{status:'pending', requestId, expiresAt}` (owner decides; the request lives 5 min) · `{status:'connected', agent}` · `SITE_NOT_ALLOWED` |
 | `tide_info` | — | `{connected, pending, allowed, locked, agent?}` |
 | `tide_propose` | `{chain, asset:'USDC', amount, to, source, what}` | `{verdict:'allowed', receipt:{hash,…}}` · `{verdict:'refused', rail, code, message}` · `{verdict:'needs_approval', approvalId, expiresAt}` |
@@ -93,6 +94,26 @@ while (s.verdict === 'needs_approval' || s.status === 'pending') {
   if (Date.now() > r.expiresAt + 5000) break;
 }
 ```
+
+## API payments: `tide_x402` (x402)
+
+Your agent called an HTTP API and got **402 Payment Required** ([x402](https://github.com/x402-foundation/x402)). Pass the answer to the wallet; if the rails allow (or the owner approves), it signs the payment and gives you the header to retry with. The wallet sends nothing itself: the API's payment service (facilitator) settles it on chain.
+
+```js
+const r1 = await fetch(url);
+if (r1.status === 402) {
+  const x = await window.tide.request({ method: 'tide_x402', params: { url, header: r1.headers.get('PAYMENT-REQUIRED') } });   // v1: { url, body: await r1.json() }
+  // x.verdict: 'allowed' (x.payment = { header, value }) · 'needs_approval' (poll tide_status; the receipt carries payment) · 'refused' (rail + code)
+  const r2 = await fetch(url, { headers: { [x.payment.header]: x.payment.value } });   // PAYMENT-SIGNATURE (v2) or X-PAYMENT (v1)
+}
+```
+
+- **What it pays:** scheme `exact`, EIP-3009 `transferWithAuthorization`, the network's **official USDC**, one payee, on a network the agent may use. Other options in `accepts[]` (Permit2, unknown flows, splits) are skipped; none left = `NO_OFFER`.
+- **Rails:** `<switch>` (paused, killed, hours, access), `<chart>` network and **API payments on** (`canX402`, off by default: `X402_OFF`), `<buoy>` per payment and the day/week/month lines, `<lighthouse>`: **a new API waits for the owner** (the card has *Always allow this API*, which adds its host to `x402Apis`), and so does an amount above *ask me above*.
+- **The signature:** exactly that amount to that payee, valid at most **5 minutes**, a random 32-byte nonce. It counts on the lines when signed (the safe side).
+- `params.url` must be the API you called; if the 402 names another site, `BAD_ARG`.
+- SDK: `tide.fetch(url)` does all of this and retries once. Bridge: `POST /v1/x402`, `client.fetchPaid(url)`. MCP: `tide_fetch_paid`.
+- Proof on Base Sepolia through the extension: [proof/x402-base-sepolia.json](../proof/x402-base-sepolia.json).
 
 ## Dry run: `tide_check`
 

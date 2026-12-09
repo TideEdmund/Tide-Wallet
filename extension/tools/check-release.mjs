@@ -2,7 +2,7 @@
 //  • no temporary onboarding button "Skip this step (testing)" and no fixed password;
 //  • no localhost in host_permissions and CSP; no demo hooks (TM_DEMO_ACTIONS, tmDemo*, __DEV__/__DEMO__);
 //  • no eval / new Function / remote scripts; no source maps and no local paths (D:\…); no console.log/debug/info;
-//  • host_permissions = RPC of live EVM networks + Bitcoin / Solana / Tron / Stellar nodes (chains.js LIVE_CHAINS) + coins.llama.fi; CSP connect-src = the same origins + CHAT_PROXY (exactly);
+//  • host_permissions empty (v0.2.7: RPCs answer CORS, so no site access is needed); CSP connect-src = RPC of live networks + coins.llama.fi + CHAT_PROXY (exactly);
 //  • manifest: name, description ≤ 132, version = package.json, icons 16/32/48/128 of the right size, side_panel, exactly the expected permissions.
 // Run: node tools/check-release.mjs  (= npm run check-release; CHAT_PROXY defaults to https://api.tidewallet.cc; empty CHAT_PROXY= means offline chat)
 //   A Chromium smoke test (wallet import in a fresh profile, chat: "Continue" with the proxy unreachable and "Offline only" without a single request)
@@ -64,7 +64,7 @@ try {
   for (const s of ['16', '32', '48', '128']) { const f = man.icons && man.icons[s] && path.join(D, man.icons[s]); ok('icon ' + s + '×' + s, !!f && fs.existsSync(f) && pngSize(f).join() === s + ',' + s, f && fs.existsSync(f) ? pngSize(f) : 'missing'); }
   const RPC = [...new Set(CHAINS.flatMap(c => [c.rpc, ...(c.rpcFallback || [])]).map(u => new URL(u).origin))], LLAMA = 'https://coins.llama.fi';
   const hp = man.host_permissions || [];
-  ok('host_permissions = ' + RPC.length + ' RPC + coins.llama.fi (' + hp.length + ')', [...hp].sort().join() === [...RPC, LLAMA].map(o => o + '/*').sort().join(), hp);
+  ok('host_permissions empty: the install dialog lists no sites; network reach = CSP connect-src (' + hp.length + ')', hp.length === 0, hp);
   ok('no localhost / 127.0.0.1 in host_permissions', !hp.some(h => /localhost|127\.0\.0\.1/.test(h)));
   const csp = man.content_security_policy.extension_pages, connect = ((csp.match(/connect-src ([^;]*)/) || [])[1] || '').trim().split(/\s+/);
   ok('CSP connect-src = RPC + coins.llama.fi' + (CHAT_PROXY ? ' + ' + CHAT_PROXY : ''), [...connect].sort().join() === [...RPC, LLAMA, ...(CHAT_PROXY ? [CHAT_PROXY] : [])].sort().join(), connect);

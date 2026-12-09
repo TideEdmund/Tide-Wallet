@@ -42,6 +42,11 @@ const TOOLS = [
   { name: 'tide_status', description: 'Status of a payment or swap that waits for the owner (approvalId from tide_pay / tide_swap): pending, approved (sent, with receipt), cancelled or expired (nothing sent). With wait=true it waits until the owner answers or the time-lock runs out.',
     inputSchema: { type: 'object', properties: { approvalId: { type: 'string' }, wait: { type: 'boolean', default: false }, expiresAt: { type: 'number', description: 'expiresAt from the pending answer (optional).' } }, required: ['approvalId'], additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false } },
+  { name: 'tide_fetch_paid', description: 'Call an HTTP API that may charge per request with x402 (HTTP 402 Payment Required). If the API asks for payment, the wallet pays in USDC through the same rails (a new API, or an amount above the threshold, waits for the owner) and the request is retried once. Returns the HTTP status, a few headers and the body (text, cut at 20 000 characters). A refusal is final: do not retry or work around it.',
+    inputSchema: { type: 'object', properties: { url: { type: 'string', pattern: '^https://', description: 'The API URL (https).' }, method: { type: 'string', enum: ['GET', 'POST'], default: 'GET' },
+      body: { type: 'string', maxLength: 20000, description: 'Request body for POST (sent as is).' }, contentType: { type: 'string', default: 'application/json' },
+      what: { type: 'string', description: 'What the call is for, shown to the owner.' }, waitForApproval: { type: 'boolean', default: true } },
+      required: ['url'], additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true } },
   // ---------- trading: plans, orders, report ----------
   { name: 'tide_plan', description: 'Propose a strategy plan that the OWNER must approve once in Tide Wallet: "dca" (give `amount` of `from` for `to` every period), "rebalance" (keep target shares, one swap of at most maxStepUsd per check) or "recurring_payment" (USDC to an address on the allow-list). ' +
       'Nothing runs until the owner approves; the answer is PENDING with a planId (or REFUSED with rail + code: a final answer from the owner\'s rules, do not retry or work around it). After approval the WALLET runs each step on schedule and every step still goes through all rails (a refused step is skipped). ' +
@@ -92,6 +97,12 @@ export function createServer(opt = {}) {
     tide_check: a => client.check(withChain(a)),
     tide_pay: a => client.pay(withChain(a)),
     tide_swap: a => client.swap(withChain(a)),
+    tide_fetch_paid: async a => {
+      const init = { method: a.method || 'GET', ...(a.body != null && a.method === 'POST' ? { body: a.body, headers: { 'content-type': a.contentType || 'application/json' } } : {}) };
+      const r = await client.fetchPaid(a.url, init, { what: a.what, waitForApproval: a.waitForApproval !== false, fetch: opt.fetch });
+      const text = (await r.text()).slice(0, 20000);
+      return { status: r.status, paid: r.headers.get('PAYMENT-RESPONSE') != null || r.headers.get('X-PAYMENT-RESPONSE') != null, contentType: r.headers.get('content-type'), body: text };
+    },
     tide_status: a => a.wait ? client.wait(a.approvalId, a.expiresAt) : client.status(a.approvalId),
     tide_plan: a => client.plan({ ...a, params: { ...(a.params || {}), chain: (a.params && a.params.chain) || CHAIN } }),
     tide_order: a => client.order(withChain(a)),

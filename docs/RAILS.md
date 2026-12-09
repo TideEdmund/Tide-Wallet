@@ -55,6 +55,8 @@ funds         FUNDS · SLIPPAGE (price moved past minOut at signing)
 | `OUTSIDE_HOURS` | `<switch>` | Outside the working hours (owner's local time). | try within the hours |
 | `COOLDOWN` | `<switch>` | Too soon after the agent's last trade. | wait for the cooldown |
 | `NOT_ALLOWED` | `<chart>` | Network not on the agent's list, or swaps are off (*Can swap*). | use an allowed network |
+| `X402_OFF` | `<chart>` | API payments (x402) are off for this agent. | ask the owner to turn them on |
+| `NO_OFFER` | `<chart>` | The 402 offers nothing the wallet pays: x402 `exact` in official USDC (EIP-3009) on one of the agent's networks. | use an API that accepts it |
 | `UNKNOWN_ADDRESS` | `<chart>` | Recipient is not on the agent's allow-list for that network. | ask the owner to add it |
 | `TOKEN_NOT_ALLOWED` | `<chart>` | Coin is not on the agent's swap list (empty list = USDC and the native coin). | use an allowed coin |
 | `PAIR_NOT_ALLOWED` | `<chart>` | Pair is not in the allowed pairs (`ETH/USDC` allows both directions). | use an allowed pair |

@@ -174,8 +174,8 @@ export function createChat(o = {}) {
       try {
         ac = new AbortController(); tm = setTimeout(() => ac.abort(), timeoutMs);
         let r;
-        const pt = typeof o.passToken === 'function' ? await Promise.resolve(o.passToken()).catch(() => null) : null;   // Tide Pass link (opt-in): a bigger assistant budget
-        try { r = await fetchFn(proxy + '/chat', { method: 'POST', headers: { 'content-type': 'application/json', ...(typeof pt === 'string' && /^v1\.[A-Za-z0-9_.-]{20,500}$/.test(pt) ? { 'x-tide-pass': pt } : {}) }, body, signal: ac.signal, credentials: 'omit', cache: 'no-store' }); }
+        const pt = typeof o.passToken === 'function' ? await Promise.resolve(o.passToken()).catch(() => null) : null;   // Tide Pass (opt-in): a tier-only token, no address, for a bigger budget
+        try { r = await fetchFn(proxy + '/chat', { method: 'POST', headers: { 'content-type': 'application/json', ...(typeof pt === 'string' && /^c1\.[A-Za-z0-9_-]{10,200}\.[A-Za-z0-9_-]{43}$/.test(pt) ? { 'x-tide-tier': pt } : {}) }, body, signal: ac.signal, credentials: 'omit', cache: 'no-store' }); }
         catch (e) { return { fail: true, timeout: !!(ac && ac.signal.aborted), net: true }; }   // no answer at all: a retry without streaming will not help
         if (!r || !r.ok) return { fail: true };
         const ct = String((r.headers && typeof r.headers.get === 'function' && r.headers.get('content-type')) || '');

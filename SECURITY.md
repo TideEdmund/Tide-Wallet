@@ -47,9 +47,9 @@ Out of scope:
 
 | Version | Status |
 |---|---|
-| 0.2.6 (tag `v0.2.6`) | current release, receives fixes |
+| 0.2.7 (tag `v0.2.7`) | current release, receives fixes |
 | `main` | next release; fixes land here first |
-| 0.2.5 and older | superseded; please update to 0.2.6 |
+| 0.2.6 and older | superseded; please update to 0.2.7 |
 
 Only the latest version receives security fixes.
 

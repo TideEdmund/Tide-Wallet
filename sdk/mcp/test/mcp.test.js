@@ -60,7 +60,7 @@ test('MCP stdio: initialize, tools/list with JSON schemas, tools/call through th
     assert.deepEqual((await c.send('ping')).result, {});
     const old = await c.send('initialize', { protocolVersion: '2024-11-05' }); assert.equal(old.result.protocolVersion, '2024-11-05');
     const list = (await c.send('tools/list')).result.tools;
-    assert.deepEqual(list.map(t => t.name), ['tide_info', 'tide_limits', 'tide_check', 'tide_pay', 'tide_swap', 'tide_status', 'tide_plan', 'tide_order', 'tide_trades', 'tide_report']);
+    assert.deepEqual(list.map(t => t.name), ['tide_info', 'tide_limits', 'tide_check', 'tide_pay', 'tide_swap', 'tide_status', 'tide_fetch_paid', 'tide_plan', 'tide_order', 'tide_trades', 'tide_report']);
     for (const t of list) { assert.equal(t.inputSchema.type, 'object'); assert.ok(t.description.length > 40, t.name); }
     const payT = list.find(t => t.name === 'tide_pay');
     assert.deepEqual(payT.inputSchema.required, ['amount', 'to', 'source', 'what']); assert.match(payT.description, /refus/i); assert.match(payT.description, /do NOT retry/);

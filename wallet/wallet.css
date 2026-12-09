@@ -1650,3 +1650,38 @@ a.tw-btn svg { width: 15px; height: 15px; }
 .tw-eco-note { margin: 8px 2px 0; font-size: 12px; line-height: 1.35; }
 .tw-watch-banner { border-color: rgba(143, 240, 195, .5); }
 .tw-watch-banner .tw-banner-ic { color: #8ff0c3; border-color: rgba(143, 240, 195, .5); }
+
+/* ---------- Tide Points (Hub) ---------- */
+.tw-pts { display: grid; gap: 8px; margin: 0 0 14px; padding: 14px; border-radius: var(--tw-r, 16px); border: 1px solid rgba(255, 212, 138, .28);
+  background: radial-gradient(120% 90% at 100% 0%, rgba(255, 212, 138, .12), transparent 60%), linear-gradient(160deg, rgba(255, 255, 255, .03), rgba(255, 255, 255, .01)); }
+.tw-pts .tw-pass-big b { font-variant-numeric: tabular-nums; background: linear-gradient(90deg, #ffd48a, #ffe9c2); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.tw-pts.is-l2 .tw-pass-big b { background: linear-gradient(90deg, #ffd48a, #7fe3ff); -webkit-background-clip: text; background-clip: text; }
+.tw-pts .tw-pass-bar i { background: linear-gradient(90deg, #ffd48a, #ffb85c); }
+.tw-pts-recent, .tw-pts-ways ul, .tw-pts-board ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.tw-pts-recent li, .tw-pts-board li { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.tw-pts-recent li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tw-ink2, #c6d4de); }
+.tw-pts-recent b { color: #ffd48a; } .tw-pts-recent b.is-neg { color: #ff8f86; }
+.tw-pts-ways { border-top: 1px solid rgba(255, 255, 255, .06); padding-top: 8px; }
+.tw-pts-ways summary { cursor: pointer; font-size: 13px; color: var(--tw-ink2, #c6d4de); }
+.tw-pts-ways[open] summary { margin-bottom: 8px; }
+.tw-pts-ways li { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; font-size: 13px; }
+.tw-pts-ways li b { color: #ffd48a; text-align: right; } .tw-pts-ways li small { grid-column: 1 / -1; color: var(--tw-mute, #9db1be); font-size: 11.5px; }
+.tw-pts-lv { margin: 10px 0 6px !important; } .tw-pts-lv li { grid-template-columns: 56px 1fr; } .tw-pts-lv li b { text-align: left; }
+.tw-pts-board { display: grid; gap: 6px; border-top: 1px solid rgba(255, 255, 255, .06); padding-top: 8px; }
+.tw-pts-board li span:first-child { width: 28px; color: var(--tw-mute, #9db1be); } .tw-pts-board li span:nth-child(2) { flex: 1; }
+.tw-pts-board li.is-me { color: #ffd48a; } .tw-pts-board li b { font-variant-numeric: tabular-nums; }
+
+.tw-pts-quests { display: grid; gap: 8px; border-top: 1px solid rgba(255, 255, 255, .06); padding-top: 8px; }
+.tw-quest { padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(255, 212, 138, .22); background: rgba(255, 212, 138, .04); }
+.tw-quest.is-done { border-color: rgba(143, 240, 195, .35); background: rgba(143, 240, 195, .05); }
+.tw-quest-top { display: flex; align-items: baseline; gap: 10px; } .tw-quest-top b { flex: 1; font-size: 14px; }
+.tw-quest-top span { color: #ffd48a; font-weight: 700; } .tw-quest.is-done .tw-quest-top span { color: #8ff0c3; }
+.tw-quest p { margin: 4px 0 0; font-size: 12.5px; line-height: 1.4; color: var(--tw-ink2, #c6d4de); }
+.tw-quest small { display: block; margin-top: 4px; font-size: 11.5px; color: var(--tw-mute, #9db1be); }
+.tw-pts-inv { max-width: 220px; text-transform: uppercase; letter-spacing: .12em; }
+.tw-pts-invite { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; border: 1px dashed rgba(255, 212, 138, .35); }
+.tw-pts-invite > div { flex: 1; display: grid; gap: 2px; } .tw-pts-invite b { font-size: 18px; letter-spacing: .14em; color: #ffd48a; }
+.tw-pts-invite small { font-size: 11.5px; color: var(--tw-mute, #9db1be); }
+
+.tw-phone { display: grid; gap: 10px; }
+.tw-phone-facts { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 12.5px; line-height: 1.4; color: var(--tw-ink2, #c6d4de); }

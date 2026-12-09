@@ -21,7 +21,7 @@ export class TideBridgeClient {
     try { return fs.readFileSync(this._tokenFile, 'utf8').trim(); } catch (e) { throw new TideError('UNAUTHORIZED', 'No bridge token: start tide-bridge (it writes ' + this._tokenFile + ') or set TIDE_BRIDGE_TOKEN.', { retryable: false }); }
   }
   async request(method, p, body, opt = {}) {
-    const money = /\/v1\/(pay|swap|plan|order)$/.test(p);   // money and proposals (plan, order): no blind retry
+    const money = /\/v1\/(pay|swap|x402|plan|order)$/.test(p);   // money and proposals (plan, order): no blind retry
     for (let attempt = 0; ; attempt++) {
       const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), opt.timeoutMs || this.timeoutMs);
       if (opt.signal) opt.signal.addEventListener('abort', () => ctl.abort(), { once: true });
@@ -52,6 +52,19 @@ export class TideBridgeClient {
   check(p) { return this.request('POST', '/v1/check', p); }
   async pay(p) { return this._wrap(await this.request('POST', '/v1/pay', p, { timeoutMs: p && p.waitForApproval ? 400000 : undefined })); }
   async swap(p) { return this._wrap(await this.request('POST', '/v1/swap', p, { timeoutMs: p && p.waitForApproval ? 400000 : undefined })); }
+  // x402: pay an API that answered 402 ({ url, header?, body? }); sent results carry payment { header, value }
+  async x402(p) { return this._wrap(await this.request('POST', '/v1/x402', p, { timeoutMs: p && p.waitForApproval ? 400000 : undefined })); }
+  // fetchPaid(url, init?, opt?): fetch; on 402 the wallet pays through its rails (waiting for the owner if needed), then one retry with the header
+  async fetchPaid(url, init, opt = {}) {
+    const f = opt.fetch || globalThis.fetch.bind(globalThis);
+    const first = await f(url, init); if (first.status !== 402) return first;
+    const header = first.headers.get('PAYMENT-REQUIRED'); let body; if (!header) { try { body = await first.clone().json(); } catch (e) { body = undefined; } }
+    const out = await this.x402({ url: String(url), header: header || undefined, body, what: opt.what, waitForApproval: opt.waitForApproval !== false });
+    const pay = out && out.status === 'sent' && (out.payment || (out.receipt && out.receipt.payment));
+    if (!pay) { const e = new Error((out && out.message) || 'The wallet did not pay this API.'); e.code = (out && out.code) || 'NOT_PAID'; e.data = out; throw e; }
+    const h = new Headers((init && init.headers) || {}); h.set(pay.header, pay.value);
+    return f(url, { ...(init || {}), headers: h });
+  }
   status(approvalId) { return this.request('GET', '/v1/status/' + encodeURIComponent(approvalId)); }
   wait(approvalId, expiresAt) { return this.request('POST', '/v1/wait/' + encodeURIComponent(approvalId) + (expiresAt ? '?expiresAt=' + Number(expiresAt) : ''), {}, { timeoutMs: 400000 }); }
   // trading: the owner approves a plan or order once in the wallet; each step still goes through the rails

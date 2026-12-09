@@ -254,6 +254,24 @@ Not yet: Tide Wallet has no cross-network swaps. A swap happens inside one netwo
 <!-- actions: hub -->
 Tide Pass is what holding the future TIDE token does inside the wallet. TIDE will live on Robinhood Chain; until it is live the Hub says Soon. The wallet checks your share of the TIDE supply across its own accounts by itself; nothing leaves the device. Tiers: Ripple (0.01% of supply): holder ring, the Abyss theme, an assistant reserve after the shared daily limit. Current (0.1%): also 40 open plans and orders per agent, trading sessions up to 48 h, the Coral theme, 2× assistant messages a minute. Tide (0.5%): 60 open plans and orders per agent, sessions up to 72 h, every theme, early posts and roadmap votes. Everyone keeps today's wallet; a tier only adds. The chat reserve and votes need "Link pass" in the Hub: it signs a plain message with the holding account and shares that one address with the Tide Wallet server, no transaction. The pass unlocks product features only: no payouts, no yield, no fee share. Open it from the banner on Home or here.
 
+### What are Tide Points and how do I earn them?
+<!-- id: tide_points -->
+<!-- keys: tide points, points, очки, поинты, баллы, earn, заработать, rewards, награды, ревард, реварды, leaderboard, лидеры, airdrop, эирдроп, дроп -->
+<!-- actions: hub -->
+Tide Points are earned for things our server can check and for work the team rewards, and they unlock wallet features without holding TIDE. Open Tide Hub → Tide Points → Link: the wallet signs a plain-text message with one account (no transaction, costs nothing). Linking gives 100 points once; a roadmap vote gives 10 (from 500 points, once per poll); bug and security reports give 50 to 1000, set by the team; quests are listed in the Hub; an invite gives 50 (and 25 to the invited wallet) once that wallet makes 3 transactions; an agent payment through Tide on a mainnet gives 5, checked on chain. Automatic points are capped at 300 a week. 500 points open the Ripple perks (themes, holder ring, roadmap votes); 2000 add early posts. Points unlock features only: no payouts and no conversion to tokens is promised. Only the linked address and its points are on our server; chat messages are never tied to it. Unlink in the Hub removes the token from the device.
+
+### Can my agent pay for APIs (x402)?
+<!-- id: x402 -->
+<!-- keys: x402, 402, pay api, paid api, api payment, оплата api, платный api, pay per call, facilitator -->
+<!-- actions: agents -->
+Yes, if you allow it. Open the agent's card → API payments (x402) and turn it on. When an API answers 402 Payment Required, the agent asks the wallet; the wallet checks the same lines and limits, and a new API waits for you with Always allow this API. It signs a USDC payment for exactly that amount to that API, valid a few minutes; the API's payment service sends it on chain. Only the official USDC on the agent's networks, and only one payee per payment.
+
+### Can I answer agent requests from my phone?
+<!-- id: phone_alerts -->
+<!-- keys: phone, телефон, telegram, телеграм, alerts, уведомления, push, notify, decline from phone, отклонить с телефона -->
+<!-- actions: inbox -->
+Yes, through Telegram: Menu → Phone alerts → Link Telegram, then press Start in the bot chat. When an agent asks above your line, the phone shows the agent, amount, coin and network (no addresses). From the phone you can Decline that request or Stop all agents. Approving is only in the wallet, in your browser: our server can never make the wallet send anything. Alerts arrive while the browser is open. Unlink in the same place.
+
 ### Which networks and coins are supported?
 <!-- id: networks -->
 <!-- keys: network, networks, сеть, сети, chain, base sepolia, sepolia, coin, coins, монет, token, токен, mainnet -->

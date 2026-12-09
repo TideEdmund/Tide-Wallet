@@ -86,6 +86,11 @@
     var who = rp.kind === 'contact' ? 'your contact ' + rp.label : rp.kind === 'allow' ? rp.label + ' (on the agent\'s allow-list)' : 'an unknown address' + (ac.to ? ' ' + short(ac.to) : '');
     var firstLine = f.first === true ? 'First payment to this address in your local history.' : f.first === false ? 'This address was paid before (local history).' : null;
     var data = typeof ac.data === 'string' && /^0x[0-9a-fA-F]*$/.test(ac.data) ? ac.data.toLowerCase() : '';
+    if (ac.type === 'x402') {
+      return { kind: 'x402', title: 'API payment: ' + amt(ac.amount) + ' ' + (ac.asset || 'USDC') + ' to ' + (ac.api || 'an API'),
+        lines: ['The wallet signs a payment for exactly this amount to the API\'s address ' + short(ac.to) + ', valid for a few minutes. The API\'s payment service sends it; the wallet sends nothing itself.',
+          'A new API asks you first. "Always allow this API" lets the next payments to it go through the agent\'s usual limits.'], warn: null };
+    }
     if (ac.type === 'swap') {
       var lines = ['The coins stay in your wallet: ' + amt(ac.amount) + ' ' + ac.from + ' becomes ' + ac.to + (ac.minOut != null ? ', at least ' + amt(ac.minOut) + ' ' + ac.to : '') + '.'];
       if (ac.from && ac.from !== f.native) lines.push('Before the swap the wallet allows the Uniswap router exactly ' + amt(ac.amount) + ' ' + ac.from + ', not an unlimited amount.');
@@ -3011,7 +3016,7 @@
       var tNet = h('select', { class: 'tw-in', 'aria-label': 'Network', 'data-tw': 'try-net' }, agentNets().map(function (c) { return h('option', { value: c.id, text: c.name }); }));
       var tSrc = switchEl('With a price source', true, function () { }, 'try-src');
       // try a swap (the agent proposes a swap through the rails)
-      var swapsBox = h('div', { 'data-tw': 'agent-swaps' });
+      var swapsBox = h('div', { 'data-tw': 'agent-swaps' }), x402Box = h('div', { 'data-tw': 'agent-x402' }), CAN_X402 = REALMODE || typeof api.siteX402 === 'function';
       var sFrom = h('select', { class: 'tw-in', 'aria-label': 'Swap from', 'data-tw': 'try-swap-from' }), sTo = h('select', { class: 'tw-in', 'aria-label': 'Swap to', 'data-tw': 'try-swap-to' });
       var sAmt = h('input', { class: 'tw-in tw-mono', inputmode: 'decimal', value: '5', 'aria-label': 'Swap amount, in the coin it gives', 'data-tw': 'try-swap-amt' });
       var sBtn = h('button', { type: 'button', class: 'tw-btn is-wide', 'data-tw': 'try-swap', text: 'Agent proposes this swap', onclick: function () {
@@ -3025,6 +3030,27 @@
       }
       tNet.addEventListener('change', fillSwapSel);
       function swapSetOf(a) { var nat = a.chains.map(nativeOf).filter(function (x, i, l) { return l.indexOf(x) === i; }); return a.swapTokens && a.swapTokens.length ? a.swapTokens.slice() : ['USDC'].concat(nat); }
+      // x402: the agent may pay HTTP APIs that answer 402, through the same rails; a new API waits for you, "Always allow" adds it here
+      function drawX402(a) {
+        if (!CAN_X402) return;
+        var sw = switchEl('API payments (x402)', !!a.canX402, function (on) { Promise.resolve(api.updateAgent(id, { canX402: on })).then(function (r) { if (r && r.ok) say(a.name + (on ? ': API payments on' : ': API payments off')); else toast(plainErr(r)); }); }, 'can-x402');
+        sw.disabled = !!a.killed;
+        var list = a.x402Apis || [];
+        var chips = h('div', { class: 'tw-chips', role: 'group', 'aria-label': 'APIs this agent may pay', 'data-tw': 'x402-apis' }, list.length ? list.map(function (d) {
+          return h('button', { type: 'button', class: 'tw-chip', 'aria-pressed': 'true', 'data-tw': 'x402-api', 'data-api': d, disabled: a.killed, 'aria-label': d + ': allowed. Remove',
+            onclick: function () { Promise.resolve(api.updateAgent(id, { x402Apis: list.filter(function (x) { return x !== d; }) })).then(function (r) { if (!r || !r.ok) toast(plainErr(r)); }); } }, [h('span', { class: 'tw-mono', text: d }), h('span', { 'aria-hidden': 'true', text: ' ×' })]);
+        }) : [h('small', { class: 'tw-muted', text: 'None yet: the first payment to an API waits for you.' })]);
+        var inp = h('input', { class: 'tw-in tw-mono', placeholder: 'api.example.com', 'aria-label': 'Allow an API by its host name', 'data-tw': 'x402-add-in', autocomplete: 'off', spellcheck: 'false' });
+        var addB = btn('Allow', function () {
+          var d = String(inp.value || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, ''); if (!d) return;
+          Promise.resolve(api.updateAgent(id, { x402Apis: list.concat([d]) })).then(function (r) { if (r && r.ok) { inp.value = ''; toast('Allowed: ' + d); } else toast(plainErr(r)); });
+        }, 'is-small'); addB.setAttribute('data-tw', 'x402-add');
+        x402Box.replaceChildren(
+          h('div', { class: 'tw-setrow' }, [h('div', {}, [h('b', { text: 'API payments (x402)' }), h('small', { text: a.canX402 ? 'Pays APIs that ask for USDC, through the same lines and limits. Nothing else is signed.' : 'Off: API payment requests are refused.' })]), sw]),
+          h('div', { class: 'tw-k', style: 'margin-top:10px', text: 'Allowed APIs' }), chips,
+          h('div', { class: 'tw-inline', style: 'margin-top:8px' }, [h('div', { class: 'tw-field' }, inp), addB]),
+          h('p', { text: 'A payment to an API not on this list waits for you, with "Always allow this API". Signed for that amount and payee only, valid 5 minutes.' }));
+      }
       function drawSwaps(a) {
         if (!canAgentSwap) return;
         var eff = swapSetOf(a), all = [];
@@ -3152,7 +3178,7 @@
         if (!inited) { inited = true; lineIn.value = String(a.dailyLine); apIn.value = String(a.approveAbove); tNet.value = a.chains[0]; }
         if (!sFrom.options.length) fillSwapSel();
         [lineIn, apIn, lineSave, apSave, aBtn, tBtn, sBtn].forEach(function (x) { x.disabled = a.killed; });
-        drawSwaps(a); drawTrading(a); drawTabs();
+        drawSwaps(a); drawX402(a); drawTrading(a); drawTabs();
         if (REALMODE) drawSites(a);
         drawRails2(a);
         drawLog();
@@ -3192,6 +3218,7 @@
         sec('<sounding>', 'Price check', [srcBox]),
         sec('<lighthouse>', 'Asks you above', [h('p', { text: 'Above this, it waits for you. No answer = not sent.' }), h('div', { class: 'tw-inline' }, [h('div', { class: 'tw-field' }, apIn), apSave]), apHint, RAILS2 ? lockBox : null]),
         canAgentSwap ? sec('<chart>', 'Swaps', [swapsBox]) : null,
+        CAN_X402 ? sec('<chart>', 'API payments', [x402Box]) : null,
         TRADING && canAgentSwap ? sec('<trading>', 'Trading limits', [trBox]) : null,
         sec(REALMODE ? 'test' : 'demo', REALMODE ? 'Try a payment' : 'Try a payment (demo)', [h('p', { text: REALMODE ? 'Try a test payment (test USDC).' : 'See which rail answers.' }), h('div', { class: 'tw-field' }, [h('label', { text: 'Amount, USDC' }), tAmt]), h('div', { class: 'tw-field' }, [h('label', { text: 'Pay to' }), tTo]), h('div', { class: 'tw-field' }, [h('label', { text: 'Network' }), tNet]), tSrc, h('div', { class: 'tw-gap' }), tBtn,
           canAgentSwap ? h('div', { class: 'tw-try-swap' }, [h('div', { class: 'tw-k', style: 'margin-top:14px', text: 'Or a swap, same network and price source' }), h('div', { class: 'tw-inline tw-swap-sel' }, [h('div', { class: 'tw-field' }, sFrom), h('span', { class: 'tw-muted', 'aria-hidden': 'true', text: '→' }), h('div', { class: 'tw-field' }, sTo)]), h('div', { class: 'tw-field' }, [h('label', { text: 'Amount, in the coin it gives' }), sAmt]), h('div', { class: 'tw-gap' }), sBtn]) : null,
@@ -3280,11 +3307,11 @@
       function card(x) {
         var pend = x.status === 'pending', ac = x.action || {}, msg = h('div');
         var el = h('div', { class: 'tw-req tw-cf-card' + (pend ? ' is-pending' : '') + enterCls(x, pend), 'data-tw': 'req', 'data-status': x.status, 'data-id': x.id }, [
-          h('div', { class: 'tw-req-top' }, [h('b', { text: x.agent }), h('span', { class: 'tw-stxt' + (x.status === 'expired' || x.status === 'cancelled' ? ' is-refused' : ''), 'data-tw': 'req-status', text: x.status === 'expired' ? 'Not sent (safe default)' : x.status === 'cancelled' ? 'Cancelled · not sent' : x.status === 'approved' ? 'Approved · paid' : x.status === 'sending' ? 'Approved · sending' : 'Waiting for you' })]),
+          h('div', { class: 'tw-req-top' }, [h('b', { text: x.agent }), h('span', { class: 'tw-stxt' + (x.status === 'expired' || x.status === 'cancelled' ? ' is-refused' : ''), 'data-tw': 'req-status', text: x.status === 'expired' ? 'Not sent (safe default)' : x.status === 'cancelled' ? 'Cancelled · not sent' : x.status === 'approved' ? (ac.type === 'x402' ? 'Approved · signed for the API' : 'Approved · paid') : x.status === 'sending' ? 'Approved · sending' : 'Waiting for you' })]),
           h('div', { class: 'tw-req-amt' }, [h('span', { class: 'tw-pcard-coins', 'aria-hidden': 'true' }, ac.type === 'swap' ? [tcoin(ac.from, ac.chain, true), tcoin(ac.to, ac.chain, true)] : [tcoin(ac.asset || 'USDC', ac.chain, true)]),
             h('span', { text: ac.type === 'swap' ? amt(ac.amount) + ' ' + ac.from + ' → ' + ac.to : amt(ac.amount) + ' ' + (ac.asset || '') })]),
-          h('div', { class: 'tw-req-sub' }, [h('span', { class: 'tw-cf-torow' }, [h('span', { text: ac.type === 'swap' ? 'about ' + usd(ac.usd) + ' · at least ' + amt(ac.minOut) + ' ' + ac.to : usd(ac.usd) + ' · to ' + short(ac.to) }), ac.type !== 'swap' && ac.to ? copyBtn(ac.to, 'Address') : null]),
-            h('small', { text: chainName(ac.chain) + (ac.what ? ' · ' + ac.what : '') + (x.origin ? ' · from ' + x.origin : '') })]),
+          h('div', { class: 'tw-req-sub' }, [h('span', { class: 'tw-cf-torow' }, [h('span', { text: ac.type === 'swap' ? 'about ' + usd(ac.usd) + ' · at least ' + amt(ac.minOut) + ' ' + ac.to : ac.type === 'x402' ? usd(ac.usd) + ' · API ' + ac.api : usd(ac.usd) + ' · to ' + short(ac.to) }), ac.type !== 'swap' && ac.to ? copyBtn(ac.to, 'Address') : null]),
+            h('small', { text: chainName(ac.chain) + (ac.type === 'x402' ? ' · pays the API for ' + (ac.url ? String(ac.url).replace(/^https?:\/\/[^/]+/, '') || '/' : 'a call') + ' · signed, not sent by the wallet' : ac.what ? ' · ' + ac.what : '') + (x.origin ? ' · from ' + x.origin : '') })]),
           pend ? cfNet(ac.chain) : null
         ]);
         var ex = pend || S.tx[x.id] ? explainEl(apFacts(x)) : null; if (ex) el.appendChild(ex);          // v5: what this transaction is, in plain language (live requests only)
@@ -3296,9 +3323,13 @@
           var ap = btn('Approve', null, 'is-main is-small'), cn = btn('Cancel', null, 'is-small');
           ap.setAttribute('data-tw', 'approve'); cn.setAttribute('data-tw', 'cancel');
           function act(b, fn) { (b === ap ? cn : ap).disabled = true; if (b === ap) { txPress(x.id); try { el.scrollIntoView({ block: 'nearest', behavior: still() ? 'auto' : 'smooth' }); } catch (e) { /* */ } } run(b, fn, function (r) { if (!r || !r.ok) { if (b === ap) txAbort(x.id); msg.replaceChildren(h('div', { class: 'tw-err', role: 'alert', 'data-tw': 'req-error', text: plainErr(r) })); } else if (b === ap) txAfter(x.id); else say('Cancelled. Not sent.'); loadApprovals(); }); }
-          ap.addEventListener('click', function () { act(ap, function () { return api.approve(x.id); }); });
+          var aw = ac.type === 'x402' && ac.api ? btn('Always allow this API', null, 'is-small') : null; if (aw) aw.setAttribute('data-tw', 'approve-api');
+          // an API payment is only a signature: no send steps to follow, the card just updates
+          function actX(b, opt) { [ap, cn, aw].forEach(function (z) { if (z && z !== b) z.disabled = true; }); run(b, function () { return api.approve(x.id, opt); }, function (r) { if (!r || !r.ok) msg.replaceChildren(h('div', { class: 'tw-err', role: 'alert', 'data-tw': 'req-error', text: plainErr(r) })); else say(opt && opt.allowApi ? 'Signed. ' + ac.api + ' is now allowed.' : 'Signed for the API.'); loadApprovals(); if (opt && opt.allowApi) loadAgents(); }); }
+          ap.addEventListener('click', function () { if (ac.type === 'x402') actX(ap, null); else act(ap, function () { return api.approve(x.id); }); });
+          if (aw) aw.addEventListener('click', function () { actX(aw, { allowApi: true }); });
           cn.addEventListener('click', function () { act(cn, function () { return api.cancel(x.id); }); });
-          add(el, [h('div', { class: 'tw-count' }, [rg, h('span', { class: 'tw-count-l', text: 'Time to answer' }), pb, sec]), msg, h('div', { class: 'tw-row-btns' }, [cn, ap])]);
+          add(el, [h('div', { class: 'tw-count' }, [rg, h('span', { class: 'tw-count-l', text: 'Time to answer' }), pb, sec]), msg, h('div', { class: 'tw-row-btns' }, aw ? [cn, aw, ap] : [cn, ap])]);
         }
         txRestore(el, x.id);
         return el;
@@ -3392,6 +3423,34 @@
       var id = uid('mg');
       return h('div', { class: 'tw-mgroup' }, [title ? h('div', { class: 'tw-mcap', id: id, text: title }) : null, h('ul', { class: 'tw-mlist', 'aria-labelledby': title ? id : null, 'aria-label': title ? null : 'Wallet' }, rows.filter(Boolean))]);
     }
+    // phone alerts (Telegram): link, status, unlink. The phone can decline a request or stop all agents; approving stays here.
+    function phoneSheet() {
+      openSheet('Phone alerts', function () {
+        var body = h('div', { class: 'tw-phone', 'data-tw': 'phone-sheet' }, skel(2));
+        function draw(st) {
+          var lead = h('p', { class: 'tw-add-lead', text: 'When an agent asks above your line, Telegram shows it on your phone. From the phone you can Decline the request or Stop all agents. Approving is only here, in the wallet.' });
+          var facts = h('ul', { class: 'tw-phone-facts' }, ['The alert has the agent name, amount, coin and network. No addresses, no balances.', 'Our server passes the alert and your answer. It can only cancel or pause, never send.', 'Unlink any time: the chat stops getting alerts.'].map(function (t) { return h('li', { text: t }); }));
+          if (st && st.configured === false) { body.replaceChildren(lead, facts, h('p', { class: 'tw-hint', 'data-tw': 'phone-off', text: 'Phone alerts are not switched on on our server yet.' })); return; }
+          if (st && st.linked) {
+            var ul = btn('Unlink Telegram', null, 'is-wide'); ul.setAttribute('data-tw', 'phone-unlink');
+            ul.addEventListener('click', function () { run(ul, function () { return hubApi.tgUnlink(); }, function () { toast('Phone alerts are off'); load(); }); });
+            body.replaceChildren(h('div', { class: 'tw-pass-link is-on', 'data-tw': 'phone-linked' }, [h('div', {}, [h('b', { text: 'Linked to Telegram' + (st.bot ? ' · @' + st.bot : '') }), h('small', { text: 'Alerts arrive while this browser is open.' })])]), lead, facts, ul);
+            return;
+          }
+          var lk = btn('Link Telegram', null, 'is-main is-wide'); lk.setAttribute('data-tw', 'phone-link');
+          var after = h('p', { class: 'tw-hint', 'data-tw': 'phone-hint' });
+          lk.addEventListener('click', function () { run(lk, function () { return hubApi.tgLink(); }, function (r) {
+            if (!(r && r.ok)) { after.textContent = plainErr(r); after.className = 'tw-hint is-bad'; return; }
+            window.open(r.link, '_blank', 'noopener'); after.className = 'tw-hint';
+            after.replaceChildren(document.createTextNode('Telegram opened: press Start in the bot chat. The link works for 15 minutes. '), (function () { var b = btn('I pressed Start', function () { load(); }, 'is-small'); b.setAttribute('data-tw', 'phone-check'); return b; })());
+          }); });
+          body.replaceChildren(lead, facts, lk, after);
+        }
+        function load() { Promise.resolve(hubApi.tgState()).then(function (st) { if (!dead) draw(st || {}); }, function () { draw({}); }); }
+        load();
+        return [body];
+      }, { tw: 'phone' });
+    }
     function viewMenu() {
       var v = h('section', { class: 'tw-view tw-menu', 'aria-label': 'Menu', 'data-tw': 'menu' });
       var liveN = chains.filter(function (c) { return c.enabled !== false; }).length, soonN = chains.length - liveN;
@@ -3400,6 +3459,7 @@
       var notif = mrow({ ic: 'bell', label: 'Notifications', sub: '', tw: 'menu-notifications', badge: 0, onclick: function () { go('inbox', { backTo: ['menu'] }); } });
       var ct = mrow({ ic: 'book', label: 'Contacts', sub: '', tw: 'menu-contacts', onclick: function () { go('contacts'); } });
       var st = mrow({ ic: 'globe', label: 'Connected sites', sub: '', tw: 'menu-sites', onclick: function () { go('sites'); } });
+      var phone = hubApi && typeof hubApi.tgState === 'function' ? mrow({ ic: 'bell', label: 'Phone alerts', sub: 'Telegram: decline or stop agents from your phone', tw: 'menu-phone', onclick: function () { phoneSheet(); } }) : null;
       function upd() {
         var n = pendingN();
         notif.badge.hidden = !n; notif.badge.textContent = n > 9 ? '9+' : String(n);
@@ -3424,7 +3484,7 @@
       });
       add(v, [mhead('Menu'),
         mgroup(null, top),
-        mgroup('Manage', [ct, st, mrow({ ic: 'layers', label: 'Networks', sub: liveN + ' live' + (soonN ? ' · ' + soonN + ' soon' : ''), tw: 'menu-networks', onclick: function () { go('networks'); } })]),
+        mgroup('Manage', [ct, st, phone, mrow({ ic: 'layers', label: 'Networks', sub: liveN + ' live' + (soonN ? ' · ' + soonN + ' soon' : ''), tw: 'menu-networks', onclick: function () { go('networks'); } })]),
         demoActs.length ? mgroup('Demo', demoActs) : null,
         mgroup('Help and settings', [
           mrow({ ic: 'sliders', label: 'Settings', sub: REALMODE ? 'Auto-lock, recovery phrase, remove wallet' : 'Demo market, reset', tw: 'menu-settings', onclick: function () { go('settings'); } }),
@@ -3704,8 +3764,58 @@
     }
     function viewHub() {
       var v = h('section', { class: 'tw-view', 'aria-label': 'Tide Hub' });
-      var passBox = h('div', { 'data-tw': 'hub-pass' }), themeBox = h('div', { 'data-tw': 'hub-themes' }), pollBox = h('div', { 'data-tw': 'hub-polls' }), feedBox = h('div', { 'data-tw': 'hub-feed' });
-      var refresh = ibtn('refresh', 'Refresh', function () { run(refresh, function () { return Promise.all([loadPass(true), loadHub(true)]); }, function () { drawAll(); toast('Hub updated'); }); }, 'is-sm');
+      var passBox = h('div', { 'data-tw': 'hub-pass' }), ptsBox = h('div', { 'data-tw': 'hub-points' }), themeBox = h('div', { 'data-tw': 'hub-themes' }), pollBox = h('div', { 'data-tw': 'hub-polls' }), feedBox = h('div', { 'data-tw': 'hub-feed' });
+      var refresh = ibtn('refresh', 'Refresh', function () { run(refresh, function () { return Promise.all([loadPass(true), loadHub(true), loadPts()]); }, function () { drawAll(); toast('Hub updated'); }); }, 'is-sm');
+      // ---------- Tide Points: one linked address, its total and level, how to earn, the public board. Features only, never payouts. ----------
+      var PTS = hubApi && typeof hubApi.points === 'function';
+      var PTS_WAYS = [['Link an address', '+100', 'once'], ['Vote in a roadmap poll', '+10', 'from 500 points, once per poll'], ['Invite someone', '+50', 'counted after their wallet makes 3 transactions; they get +25'], ['An agent pays through the rails', '+5', 'per mainnet payment or swap, counted on chain; in the weekly cap'], ['Report a bug or a security issue', '+50 to +1000', 'set by the team'], ['Quests and guides', 'varies', 'announced here']];
+      var PTS_LEVELS = [[1, 500, 'Ripple perks without TIDE: themes, holder ring, roadmap votes'], [2, 2000, 'Everything above, plus early posts']];
+      var ACT_NAME = { link: 'Linked this address', vote: 'Roadmap vote', invite: 'Invite counted', invited: 'Joined with an invite', agent_pay: 'Agent payment through Tide', bug: 'Bug report', quest: 'Quest', guide: 'Guide', fix: 'Correction' };
+      function loadPts() { if (!PTS) return Promise.resolve(); return Promise.resolve(hubApi.points()).then(function (r) { if (!dead && r && r.ok) S.pts = r; }, function () {}); }
+      function drawPoints() {
+        if (!PTS) { ptsBox.replaceChildren(); return; }
+        var r = S.pts; if (!r) { rc(ptsBox, skel(2)); return; }
+        var L = r.linked, cur = curWallet();
+        var board = r.top && r.top.length ? h('div', { class: 'tw-pts-board', 'data-tw': 'pts-board' }, [h('span', { class: 'tw-k', text: 'Top' }),
+          h('ol', {}, r.top.slice(0, 5).map(function (x) { var me = L && L.address && x.address === (L.address.slice(0, 6) + '…' + L.address.slice(-4)); return h('li', { class: me ? 'is-me' : null }, [h('span', { class: 'tw-mono', text: '#' + x.rank }), h('span', { class: 'tw-mono', text: x.address }), h('b', { class: 'tw-mono', text: String(x.total) })]); }))]) : null;
+        var ways = h('details', { class: 'tw-pts-ways', 'data-tw': 'pts-ways' }, [h('summary', { text: 'How to earn' }),
+          h('ul', {}, PTS_WAYS.map(function (w) { return h('li', {}, [h('span', { text: w[0] }), h('b', { class: 'tw-mono', text: w[1] }), h('small', { text: w[2] })]); })),
+          h('ul', { class: 'tw-pts-lv' }, PTS_LEVELS.map(function (l) { return h('li', {}, [h('b', { class: 'tw-mono', text: l[1] }), h('span', { text: l[2] })]); })),
+          h('small', { class: 'tw-muted', text: 'Automatic points: up to 300 a week. Points unlock features only: no payouts, no conversion.' })]);
+        var head1 = h('div', { class: 'tw-pass-head' }, [h('span', { class: 'tw-k', text: 'Tide Points' })]);
+        // quests from the feed; a done mark when the linked address got it (the team awards them by hand)
+        var qs = S.hub && S.hub.news && Array.isArray(S.hub.news.quests) ? S.hub.news.quests : [], done = L && Array.isArray(L.quests) ? L.quests : [];
+        var quests = qs.length ? h('div', { class: 'tw-pts-quests', 'data-tw': 'pts-quests' }, [h('span', { class: 'tw-k', text: 'Quests' })].concat(qs.map(function (q) {
+          var ok = done.indexOf(q.id) >= 0;
+          return h('div', { class: 'tw-quest' + (ok ? ' is-done' : ''), 'data-tw': 'quest-' + q.id }, [
+            h('div', { class: 'tw-quest-top' }, [h('b', { text: q.title }), h('span', { class: 'tw-mono', text: ok ? 'done' : '+' + q.pts })]),
+            q.text ? h('p', { text: q.text }) : null, !ok && q.how ? h('small', { text: q.how + (q.until ? ' Until ' + String(q.until).slice(0, 10) + '.' : '') }) : null]);
+        }))) : null;
+        if (!L) {
+          var can = REALMODE && r.server !== false && cur && cur.kind !== 'watch';
+          var lb = btn(can ? 'Link ' + cur.name : r.server === false ? 'Link (not in the demo)' : 'Pick an account that can sign', null, 'is-small is-main'); lb.setAttribute('data-tw', 'pts-link'); lb.disabled = !can;
+          var invIn = h('input', { class: 'tw-in tw-mono tw-pts-inv', maxlength: '8', placeholder: 'Invite code (optional)', 'aria-label': 'Invite code, optional', 'data-tw': 'pts-invite', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'characters' });
+          lb.addEventListener('click', function () { run(lb, function () { return hubApi.pointsLink(cur && cur.id, invIn.value); }, function (x) { if (x && x.ok) { toast((x.earned ? '+' + x.earned + ' Tide Points' : 'Linked') + (x.invite === 'pending' ? ' · invite noted' : x.invite ? ' · invite code not counted' : '')); say('Tide Points linked'); Promise.all([loadPts(), loadPass(true), loadHub(true)]).then(drawAll); } else toast((x && x.message) || 'Not linked'); }); });
+          rc(ptsBox, h('div', { class: 'tw-pts', 'data-tw': 'pts-card', 'data-linked': 'false' }, [head1,
+            h('p', { class: 'tw-muted', text: 'Earn points for things our server can check and for work the team rewards. 500 points open the Ripple perks without holding TIDE.' }),
+            h('div', { class: 'tw-pass-link' }, [h('div', {}, [h('b', { text: 'Link one account' }), h('small', { text: 'Signs a message with ' + (cur ? cur.name : 'the current account') + ' (no transaction) and shares that one address with our server. Chat messages are never tied to it.' })]), lb]),
+            can ? invIn : null, quests, ways, board]));
+          return;
+        }
+        var nx = L.next, prog = nx ? Math.max(0, Math.min(1, L.total / nx.min)) : 1;
+        var ul = btn('Unlink', null, 'is-small'); ul.setAttribute('data-tw', 'pts-unlink');
+        ul.addEventListener('click', function () { run(ul, function () { return hubApi.pointsUnlink(); }, function () { Promise.all([loadPts(), loadPass(true), loadHub(true)]).then(drawAll); toast('Tide Points unlinked on this device'); }); });
+        rc(ptsBox, h('div', { class: 'tw-pts is-on' + (L.level ? ' is-l' + L.level : ''), 'data-tw': 'pts-card', 'data-linked': 'true', 'data-level': String(L.level) }, [head1,
+          h('div', { class: 'tw-pass-big' }, [h('b', { 'data-tw': 'pts-total', text: String(L.total) }), h('span', { text: L.level ? 'Level ' + L.level + (L.level === 1 ? ' · Ripple perks' : ' · early posts') : 'points' })]),
+          nx ? h('div', { class: 'tw-pass-bar', role: 'progressbar', 'aria-label': 'Progress to level ' + nx.level, 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(Math.round(prog * 100)) }, [h('i', { style: 'width:' + (prog * 100).toFixed(1) + '%' })]) : null,
+          h('small', { class: 'tw-muted', text: (nx ? nx.left + ' to level ' + nx.level : 'Top level: every points perk is on.') + (L.rank ? ' · #' + L.rank + ' on the board' : '') }),
+          L.recent && L.recent.length ? h('ul', { class: 'tw-pts-recent', 'data-tw': 'pts-recent' }, L.recent.slice(0, 5).map(function (x) { return h('li', {}, [h('span', { text: x.note || ACT_NAME[x.act] || x.act }), h('b', { class: 'tw-mono' + (x.pts < 0 ? ' is-neg' : ''), text: (x.pts > 0 ? '+' : '') + x.pts })]); })) : null,
+          L.invites ? h('div', { class: 'tw-pts-invite', 'data-tw': 'pts-invite-code' }, [h('div', {}, [h('span', { class: 'tw-k', text: 'Your invite code' }), h('b', { class: 'tw-mono', text: L.invites.code }),
+            h('small', { text: L.invites.counted + ' counted · ' + L.invites.pending + ' waiting for 3 transactions' })]), (function () { var cb = ibtn('copy', 'Copy invite code', function () { copy(L.invites.code, 'Invite code', 'Copied'); }); cb.setAttribute('data-tw', 'pts-invite-copy'); return cb; })()]) : null,
+          h('div', { class: 'tw-pass-link is-on' }, [h('div', {}, [h('b', { text: 'Linked: ' + (L.address ? L.address.slice(0, 6) + '…' + L.address.slice(-4) : '') }), h('small', { text: 'Only this address and its points are on our server.' })]), ul]),
+          quests, ways, board]));
+      }
+
       refresh.setAttribute('data-tw', 'hub-refresh');
       function tierCards(cur) {
         var base = S.pass && S.pass.base;
@@ -3765,7 +3875,7 @@
       }
       function drawPolls() {
         var n = S.hub && S.hub.news; if (!n || !n.polls || !n.polls.length) { pollBox.replaceChildren(); return; }
-        var canVote = !!(S.hub.link && S.hub.link.tier === 'tide');
+        var canVote = !!(S.hub.link && S.hub.link.tier === 'tide') || !!(n.points && n.points.canVote);
         rc(pollBox, h('div', { class: 'tw-hub-sec' }, [h('h3', { class: 'tw-k', text: 'Roadmap vote' })].concat(n.polls.map(function (q) {
           var tl = q.tallies, sum = tl ? Object.keys(tl).reduce(function (s, k) { return s + tl[k]; }, 0) : 0;
           return h('div', { class: 'tw-poll', 'data-tw': 'poll-' + q.id }, [h('b', { text: q.question }),
@@ -3777,7 +3887,7 @@
               b.addEventListener('click', function () { run(b, function () { return hubApi.vote(q.id, o.id); }, function (r) { if (r && r.ok) { toast('Vote counted'); loadHub(true).then(drawAll); } else toast((r && r.message) || 'The vote was not counted.', 3000); }); });
               return b;
             })),
-            h('small', { class: 'tw-muted', text: canVote ? 'One vote per holder. You can change it until ' + (q.until ? String(q.until).slice(0, 10) : 'the poll closes') + '.' : 'Tide-tier holders vote here after linking the pass.' })]);
+            h('small', { class: 'tw-muted', text: canVote ? 'One vote per address. You can change it until ' + (q.until ? String(q.until).slice(0, 10) : 'the poll closes') + '. The first vote earns 10 points.' : 'Tide-tier holders, or 500 Tide Points, vote here.' })]);
         }))));
       }
       function drawFeed() {
@@ -3793,9 +3903,9 @@
         }))));
         var top = r.news.items[0]; if (top && hubApi.seen) hubApi.seen(top.id);
       }
-      function drawAll() { drawPass(); drawThemes(); drawPolls(); drawFeed(); }
-      add(v, [head('Tide Hub', ['home']), passBox, themeBox, pollBox, feedBox, h('p', { class: 'tw-muted tw-mnote', text: 'The pass unlocks product features only: no payouts, no yield, no fee share. ' })]);
-      drawAll(); loadPass(false).then(drawAll); loadHub(false).then(drawAll);
+      function drawAll() { drawPass(); drawPoints(); drawThemes(); drawPolls(); drawFeed(); }
+      add(v, [head('Tide Hub', ['home']), passBox, ptsBox, themeBox, pollBox, feedBox, h('p', { class: 'tw-muted tw-mnote', text: 'The pass and Tide Points unlock product features only: no payouts, no yield, no fee share. ' })]);
+      drawAll(); loadPass(false).then(drawAll); loadHub(false).then(drawAll); loadPts().then(drawAll);
       S.onData = function (k) { if (k === 'pass' || k === 'hub') drawAll(); };
       return v;
     }
@@ -4114,7 +4224,7 @@
       var f = apFacts(x), ac = f.ac, pend = x.status === 'pending', msg = h('div', { 'data-tw': 'v-ap-msg' });
       var amountTxt = ac.type === 'swap' ? amt(ac.amount) + ' ' + ac.from + ' → ' + ac.to : amt(ac.amount) + ' ' + (ac.asset || 'USDC');
       var toTxt = ac.type === 'swap' ? 'swap inside your wallet' : f.rp.kind === 'contact' ? 'to contact ' + f.rp.label : f.rp.kind === 'allow' ? 'to ' + f.rp.label + ' (on allow-list)' : 'to an unknown address';
-      var stTxt = { pending: 'Waiting for you', approved: 'Approved · paid', cancelled: 'Cancelled · not sent', expired: 'Not sent (safe default)', sending: 'Sending…', unknown: 'Status unknown' }[x.status] || x.status;
+      var stTxt = { pending: 'Waiting for you', approved: (x.action && x.action.type === 'x402') ? 'Approved · signed for the API' : 'Approved · paid', cancelled: 'Cancelled · not sent', expired: 'Not sent (safe default)', sending: 'Sending…', unknown: 'Status unknown' }[x.status] || x.status;
       var el = h('div', { class: 'tw-vreq tw-cf-card' + (pend ? ' is-pending' : '') + (f.rp.kind === 'unknown' ? ' is-unknown' : '') + enterCls(x, pend), 'data-tw': 'v-req', 'data-id': x.id, 'data-status': x.status }, [
         h('div', { class: 'tw-req-top' }, [h('b', { text: x.agent }), h('span', { class: 'tw-stxt' + (x.status === 'expired' || x.status === 'cancelled' ? ' is-refused' : ''), 'data-tw': 'v-req-status', text: stTxt })]),
         h('div', { class: 'tw-vreq-amt' }, [h('span', { class: 'tw-pcard-coins', 'aria-hidden': 'true' }, ac.type === 'swap' ? [tcoin(ac.from, ac.chain, true), tcoin(ac.to, ac.chain, true)] : [tcoin(ac.asset || 'USDC', ac.chain, true)]), h('span', { class: 'tw-mono', text: amountTxt })]),
@@ -4142,6 +4252,13 @@
         }
         var ap = btn('Approve', function () { apUi[x.id] = 'confirm'; var y = drawBtns(); if (y) y.focus(); }, 'is-main is-small'), cn = btn('Cancel', function () { ap.disabled = true; run(cn, function () { return api.cancel(x.id); }, function (r) { done(r, 'Cancelled. Not sent.'); }); }, 'is-small');
         ap.setAttribute('data-tw', 'v-approve'); ap.setAttribute('data-key', 'ap-' + x.id); cn.setAttribute('data-tw', 'v-cancel'); cn.setAttribute('data-key', 'cn-' + x.id);
+        // an API payment (x402) is a signature only: no send steps; one click approves, or approves and allows the API from now on
+        if (ac.type === 'x402') {
+          var once = btn('Approve', function () { cn.disabled = true; run(once, function () { return api.approve(x.id); }, function (r) { done(r, 'Signed for the API.'); }); }, 'is-main is-small');
+          var always = btn('Always allow this API', function () { cn.disabled = true; once.disabled = true; run(always, function () { return api.approve(x.id, { allowApi: true }); }, function (r) { done(r, 'Signed. ' + ac.api + ' is now allowed.'); }); }, 'is-small');
+          once.setAttribute('data-tw', 'v-approve'); always.setAttribute('data-tw', 'v-approve-api');
+          btns.replaceChildren(cn, always, once); return null;
+        }
         btns.replaceChildren(cn, ap); return null;
       }
       drawBtns();

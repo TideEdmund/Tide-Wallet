@@ -91,6 +91,7 @@
       case 'check': return t.check(p);
       case 'pay': return t.pay(p);
       case 'swap': return t.swap(p);
+      case 'x402': return t.x402(p);
       case 'status': return t.status(p.approvalId);
       case 'wait': return t.waitApproval(p.approvalId, { expiresAt: p.expiresAt });
       case 'plan': { var pl = await t.plan(p); delete pl.wait; return pl; }
@@ -109,7 +110,7 @@
     catch (e) { res = { ok: false, error: { code: e.code || 'ERR', message: String(e.message || e), hash: e.data && e.data.hash ? String(e.data.hash) : undefined } }; }
     verdict(v, res);
     try { await post('/page/result', Object.assign({ id: j.id }, res)); } catch (e) { /* server gone: the agent gets BRIDGE_LOST */ }
-    if (j.op === 'connect' || j.op === 'pay' || j.op === 'swap' || j.op === 'wait' || j.op === 'plan' || j.op === 'order') refresh();
+    if (j.op === 'connect' || j.op === 'pay' || j.op === 'swap' || j.op === 'x402' || j.op === 'wait' || j.op === 'plan' || j.op === 'order') refresh();
   }
 
   async function loop() {

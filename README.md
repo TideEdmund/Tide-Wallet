@@ -184,7 +184,7 @@ cd server/chat-proxy && npm test                      # 33 checks, no key, no ne
 
 End-to-end suites drive the built extension in Chromium through Playwright (`npm i --no-save playwright && npx playwright install chromium`, then e.g. `NODE_PATH=<that node_modules> node test/e2e.cjs`). They live in [`extension/test/`](extension/test/) (`e2e*.cjs`: wallet, agent site, rails, chat, trading, trading session, non-EVM, forgot password, menu) and [`sdk/test/e2e-bridge.cjs`](sdk/test/e2e-bridge.cjs). No test makes a real transaction. Live checks of nodes, tokens, swap contracts and prices: `extension/tools/check-*.mjs`.
 
-The build fails if the package contains `eval`, `new Function` or remote code, or if the CSP and host permissions differ from the node list.
+The build fails if the package contains `eval`, `new Function` or remote code, if the CSP differs from the node list, or if a release asks for any host permission.
 
 ## Documentation
 

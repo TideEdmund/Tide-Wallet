@@ -31,6 +31,10 @@ Without `CHAT_API_KEY` or `CHAT_BASE_URL` the server starts, but `POST /chat` an
 | `TRUST_PROXY_HEADER` | — | instead of `X-Forwarded-For`, take one value from a header the proxy sets itself (e.g. `x-real-ip` with Caddy `header_up X-Real-IP {remote_host}`, or `cf-connecting-ip`). Only together with `TRUST_PROXY` |
 | `CHAT_MAX_CONCURRENT` | `8` | shared limit of concurrent model calls for the whole server; above it, `503 {error:'busy'}` at once, `Retry-After: 5` (no queue) |
 | `CHAT_GLOBAL_PER_MINUTE` | `120` | shared budget of model calls per minute (sliding window); above it, `429 {error:'global_rate_limited'}` with `Retry-After` |
+| `DATA_DIR` | — | writable folder for `votes.json` (Tide Pass and points votes) and `points.log` (the Tide Points ledger). Without it both live in memory and are lost on restart. In Docker mount a volume, e.g. `./api-data:/data` and `DATA_DIR=/data` |
+| `PASS_SECRET` | random per process | HMAC key for pass, points and chat tier tokens; set it, or every restart signs everyone out. The chat boost reads only `x-tide-tier` (tier + expiry, no address, the same for every holder of a tier that day) |
+| `TELEGRAM_BOT_TOKEN` / `TELEGRAM_BOT_NAME` | — | phone alerts (`telegram.mjs`): the bot token from @BotFather and the bot username. Without them `/tg/*` answers `503 not_configured`. The bot uses long polling (no webhook); the phone can only Decline a request or Stop all agents |
+| `PASS_RPC` | Robinhood Chain + dRPC | comma-separated RPCs for TIDE reads, tried in order |
 | `CHAT_GLOBAL_PER_DAY` | `5000` | shared budget of model calls per UTC day; above it, `429 {error:'daily_budget'}`, `Retry-After` until UTC midnight. The wallet answers offline on any refusal |
 
 ## API
@@ -75,7 +79,9 @@ Live mode runs the model-route questions through the same `createServer` to the 
 - Body up to 32 KB, up to 20 history messages, up to 2000 characters per message, 20 requests per minute per IP (in process memory).
 - Shared budget of paid calls (independent of IP, counted before the model call): `CHAT_MAX_CONCURRENT` / `CHAT_GLOBAL_PER_MINUTE` / `CHAT_GLOBAL_PER_DAY` (default 8 / 120 / 5000). Counters live in memory: a restart resets them. Requests refused by Origin, body or IP limit do not spend the budget.
 - The chat proposes cards (swap, send to a contact) on all live EVM networks of the extension: Base Sepolia, Sepolia and 15 mainnets (`CHAINS` in `server.mjs`; `test-proxy.mjs` checks it against `extension/src/core/chains.js`). In the model context a network is marked `test network` / `mainnet, real funds`; a mainnet card in the wallet says "Mainnet · real funds". Non-EVM networks get no cards.
-- The server stores nothing: no database, no files. The log has only the method, path, response code, time and "origin ok/refused", **no message text**.
+- The chat stores nothing: no database, no message text. The log has only the method, path, response code, time and "origin ok/refused", **no message text** and no address.
+- With `DATA_DIR`: `votes.json` (one vote per address per poll) and `points.log` (Tide Points: one JSON line per entry, `{ id, a, act, pts, at, src, ref?, note? }`, append-only; totals are summed from the lines). Only addresses that linked themselves appear there.
+- Team awards: `node points-award.mjs <address> <points> <act> "<note>"` (inside Docker: `docker compose exec api node points-award.mjs …`); `--show <address>`, `--top`. Corrections are negative entries, nothing is edited in place.
 - What the wallet sends: message text, mentions, coin symbols with rounded balances, the network. Never: the wallet address, the phrase, keys, transaction history (the wallet replaces addresses in the text with `[address]` before sending).
 - The model provider (`CHAT_BASE_URL`) processes the request text under its own terms.
 

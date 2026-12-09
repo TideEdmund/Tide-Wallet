@@ -9,6 +9,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createPass } from './pass.mjs';
+import { createPoints } from './points.mjs';
+import { createTelegram } from './telegram.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 // Provider: an OpenAI-compatible API. CHAT_BASE_URL (e.g. https://your-provider.example/v1), CHAT_API_KEY, CHAT_MODEL (default gpt-6-luna).
@@ -543,6 +545,11 @@ export function createServer(opts = {}) {
   const G = globalLimits(env), gl = { active: 0, minute: [], day: '', dayCount: 0 };
   // Tide Pass (pass.mjs): a linked holder keeps chatting after the shared daily budget is spent (a reserve, by tier) and gets a higher per-minute limit
   const pass = opts.pass || createPass(env, { now, fetch: opts.fetch });
+  // Tide Points (points.mjs): opt-in address link, a ledger of verifiable actions and team awards; never tied to chat messages
+  const points = opts.points || createPoints(env, { now });
+  // phone alerts (telegram.mjs): decline / stop all from the phone; never approve
+  const tg = opts.telegram || createTelegram(env, { now });
+  const ptsOf = s => { const c = points.check(s); return c ? { address: c.address, level: points.levelOf(points.summary(c.address).total) } : null; };
   const PASS_RESERVE = (x => Number.isInteger(x) && x >= 0 ? x : Math.ceil(G.perDay * 0.25))(Number(env.CHAT_PASS_RESERVE));
   const MINUTE_X = [1, 1.5, 2, 3];                                          // per-minute multiplier by boost (0 = no pass)
   const utcDay = t => new Date(t).toISOString().slice(0, 10);
@@ -568,12 +575,17 @@ export function createServer(opts = {}) {
     };
     if (req.url === '/health' && req.method === 'GET') return send(200, { ok: true, model: !!(create || (env.CHAT_API_KEY && env.CHAT_BASE_URL)), fast: !!String(env.CHAT_MODEL_FAST || '').trim() });
     const route = String(req.url || '').split('?')[0];
-    if (route === '/hub/news' || route === '/pass/link' || route === '/hub/vote') {
+    if (route === '/hub/news' || route === '/pass/link' || route === '/hub/vote' || route === '/points/link' || route === '/points/me' || route === '/points/top' || route === '/points/claim') {
       if (origin && !okOrigin) return send(403, { error: 'origin_not_allowed' });
-      if (req.method === 'OPTIONS') return send(204, null, okOrigin ? { 'access-control-allow-methods': 'GET, POST', 'access-control-allow-headers': 'content-type, x-tide-pass', 'access-control-max-age': '600' } : {});
+      if (req.method === 'OPTIONS') return send(204, null, okOrigin ? { 'access-control-allow-methods': 'GET, POST', 'access-control-allow-headers': 'content-type, x-tide-pass, x-tide-points', 'access-control-max-age': '600' } : {});
       if (limited(ip, 0)) return send(429, { error: 'rate_limited', message: 'Too many requests. Wait a minute.' }, { 'retry-after': '60' });
-      const ps = String(req.headers['x-tide-pass'] || '');
-      if (route === '/hub/news') { if (req.method !== 'GET') return send(405, { error: 'method_not_allowed' }, { allow: 'GET, OPTIONS' }); return send(200, pass.news(ps)); }
+      const ps = String(req.headers['x-tide-pass'] || ''), pp = String(req.headers['x-tide-points'] || '');
+      if (route === '/hub/news') { if (req.method !== 'GET') return send(405, { error: 'method_not_allowed' }, { allow: 'GET, OPTIONS' }); return send(200, pass.news(ps, ptsOf(pp))); }
+      if (route === '/points/me' || route === '/points/top') {
+        if (req.method !== 'GET') return send(405, { error: 'method_not_allowed' }, { allow: 'GET, OPTIONS' });
+        if (route === '/points/top') return send(200, { ok: true, top: points.top(20) });
+        const out = await points.me(pp); return send(out.status, out.body);
+      }
       if (req.method !== 'POST') return send(405, { error: 'method_not_allowed' }, { allow: 'POST, OPTIONS' });
       if (!okOrigin) return send(403, { error: 'origin_not_allowed' });
       if (!/^application\/json\b/i.test(String(req.headers['content-type'] || ''))) return send(415, { error: 'json_only' });
@@ -581,16 +593,35 @@ export function createServer(opts = {}) {
       try { await new Promise((ok, bad) => { req.on('data', c => { n += c.length; if (n > 4096) { big = true; req.destroy(); ok(); } else parts.push(c); }); req.on('end', ok); req.on('error', bad); }); } catch (e) { return; }
       if (big) return send(413, { error: 'too_large' });
       let b; try { b = JSON.parse(Buffer.concat(parts).toString('utf8')); } catch (e) { return send(400, { error: 'bad_json' }); }
-      const out = route === '/pass/link' ? await pass.link(b) : pass.vote(ps, b);
-      log(route, out.status, out.body && (out.body.tier || out.body.error) || '');            // tier or error code only, never the address
+      const out = route === '/pass/link' ? await pass.link(b) : route === '/points/link' ? await points.link(b) : route === '/points/claim' ? await points.claim(pp, b) : await pass.vote(ps, b, ptsOf(pp));
+      // a counted vote earns points once per poll (to the voting address); the reply carries the new total if the voter linked points
+      if (route === '/hub/vote' && out.status === 200 && out.voter) { const e = points.earn(out.voter, 'vote', out.body.poll); out.body.earned = e ? e.pts : 0; delete out.voter; }
+      log(route, out.status, out.body && (out.body.tier || out.body.level != null && 'level ' + out.body.level || out.body.error) || '');            // tier, level or error code only, never the address
+      return send(out.status, out.body);
+    }
+    if (route.startsWith('/tg/')) {
+      if (origin && !okOrigin) return send(403, { error: 'origin_not_allowed' });
+      if (req.method === 'OPTIONS') return send(204, null, okOrigin ? { 'access-control-allow-methods': 'GET, POST', 'access-control-allow-headers': 'content-type, x-tide-device', 'access-control-max-age': '600' } : {});
+      if (req.method !== 'GET' && !okOrigin) return send(403, { error: 'origin_not_allowed' });   // GET: device key is the gate (no Origin with host access)
+      if (limited(ip, 0)) return send(429, { error: 'rate_limited', message: 'Too many requests. Wait a minute.' }, { 'retry-after': '60' });
+      const dev = String(req.headers['x-tide-device'] || '');
+      if (req.method === 'GET' && (route === '/tg/status' || route === '/tg/poll')) { const out = route === '/tg/status' ? tg.status(dev) : tg.poll(dev); return send(out.status, out.body); }
+      if (req.method !== 'POST' || !['/tg/register', '/tg/notify', '/tg/unlink'].includes(route)) return send(404, { error: 'not_found' });
+      if (!/^application\/json\b/i.test(String(req.headers['content-type'] || ''))) return send(415, { error: 'json_only' });
+      let n = 0; const parts = []; let big = false;
+      try { await new Promise((ok, bad) => { req.on('data', c => { n += c.length; if (n > 2048) { big = true; req.destroy(); ok(); } else parts.push(c); }); req.on('end', ok); req.on('error', bad); }); } catch (e) { return; }
+      if (big) return send(413, { error: 'too_large' });
+      let b; try { b = JSON.parse(Buffer.concat(parts).toString('utf8') || '{}'); } catch (e) { return send(400, { error: 'bad_json' }); }
+      const out = route === '/tg/register' ? tg.register(b) : route === '/tg/notify' ? await tg.notify(dev, b) : await tg.unlink(dev);
+      log(route, out.status, out.body && out.body.error || '');                   // never the device id or the message
       return send(out.status, out.body);
     }
     if (route !== '/chat') return send(404, { error: 'not_found' });
     if (origin && !okOrigin) return send(403, { error: 'origin_not_allowed' });
-    if (req.method === 'OPTIONS') return send(204, null, okOrigin ? { 'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'content-type, x-tide-pass', 'access-control-max-age': '600' } : {});
+    if (req.method === 'OPTIONS') return send(204, null, okOrigin ? { 'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'content-type, x-tide-tier', 'access-control-max-age': '600' } : {});
     if (req.method !== 'POST') return send(405, { error: 'method_not_allowed' }, { allow: 'POST, OPTIONS' });
     if (!okOrigin) return send(403, { error: 'origin_not_allowed' });
-    const boost = pass.boostOf(req.headers['x-tide-pass']);
+    const boost = pass.boostOf(req.headers['x-tide-tier']);                       // tier-only chat token: no address ever comes with a chat message
     if (limited(ip, boost)) return send(429, { error: 'rate_limited', message: 'Too many messages. Wait a minute.' }, { 'retry-after': '60' });
     if (!/^application\/json\b/i.test(String(req.headers['content-type'] || ''))) return send(415, { error: 'json_only' });
     if (Number(req.headers['content-length'] || 0) > LIMITS.bodyBytes) { req.resume(); return send(413, { error: 'too_large' }); }
@@ -646,6 +677,7 @@ export function createServer(opts = {}) {
     log(req.method, req.url.split('?')[0], 200, (now() - t0) + 'ms', 'stream', 'model ' + pick.tier, okOrigin ? 'origin ok' : 'no origin');   // no message text
   });
   server.budget = () => ({ ...G, active: gl.active, lastMinute: gl.minute.filter(x => now() - x < 60000).length, today: gl.dayCount, released });   // not needed for tests and /health
+  server.telegram = tg;
   return server;
 }
 
@@ -701,5 +733,6 @@ export function accToCompletion(acc) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || 8787, host = process.env.HOST || '127.0.0.1';
   const srv = createServer();
+  if (srv.telegram && srv.telegram.live) { srv.telegram.start(); console.log('phone alerts: Telegram bot @' + srv.telegram.bot); }
   srv.listen(port, host, () => console.log('tide chat proxy on http://' + host + ':' + port + ' · model ' + (process.env.CHAT_MODEL || DEFAULT_MODEL) + (process.env.CHAT_MODEL_FAST ? ' · fast ' + process.env.CHAT_MODEL_FAST : '') + ' · key ' + (process.env.CHAT_API_KEY && process.env.CHAT_BASE_URL ? 'set' : 'NOT set (503 on /chat)') + ' · allowed origins: ' + (process.env.ALLOWED_ORIGINS || 'none')));
 }

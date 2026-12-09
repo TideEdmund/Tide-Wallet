@@ -78,6 +78,16 @@ if (T) {
     '| # | Check | Answer | Result |\n|---|---|---|---|', ...T.steps.map(s => '| ' + s.n + ' | ' + s.title + ' | ' + (s.code ? '`' + s.code + '`' : s.verdict) + ' | ' + (s.pass ? 'pass' : '**fail**') + ' |'), '',
     'Raw data: [time.json](time.json). Script: `extension/tools/proof-time.mjs`.', '');
 }
+const X = read('x402-base-sepolia.json');
+if (X) {
+  L.push('## API payments (x402), through the extension on Base Sepolia', '',
+    'An agent page calls a paid API that answers **402 Payment Required** (x402 v2). The agent asks the wallet (`tide_x402`); the wallet runs the rails and signs a USDC authorization; the API hands it to the public x402 test facilitator, which settles it on chain. The wallet itself broadcasts nothing.', '',
+    '- Run: ' + X.at.slice(0, 16).replace('T', ' ') + ' UTC · ' + X.network + ' · ' + X.amount + ' · facilitator `' + X.facilitator + '`',
+    '- Payer (the agent\'s account): `' + X.payer + '` · payee (the API): `' + X.payTo + '`', '',
+    '| # | What happened | Owner | API answer | On chain |', '|---|---|---|---|---|',
+    ...X.steps.map((s, i) => '| ' + (i + 1) + ' | ' + s.step + ' | ' + (s.waited ? 'asked (new API)' : 'not asked') + ' | ' + s.status + ' | ' + (s.link ? '[tx](' + s.link + ')' : '—') + ' |'), '',
+    'Raw data: [x402-base-sepolia.json](x402-base-sepolia.json). Script: `extension/tools/x402/e2e-x402.mjs` (dev build, test USDC); `extension/tools/x402/facilitator-check.mjs verify` checks a wallet-made payment against the facilitator without moving anything.', '');
+}
 L.push('## Re-run it yourself', '', '- `CHAIN=ethereum node tools/proof-run.mjs --init` creates a new small wallet only for the run; fund it, then `CHAIN=ethereum node tools/proof-run.mjs` (it asks "yes" before anything is sent).',
   '- `node build.mjs && node tools/proof-browser.cjs` runs the full list through the extension in Chrome with real money (it asks "yes" first). Without money: see "Check the refusals yourself" above.',
   '- Payments go only to the second address of the same wallet, so the money stays with whoever runs it; only gas is spent.', '');

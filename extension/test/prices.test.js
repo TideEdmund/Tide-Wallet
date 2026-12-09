@@ -161,12 +161,12 @@ test('llama: untrusted answers are cleaned (keys, numbers, stored copy)', () => 
   assert.deepEqual(cleanLlama({ at: 1, coins: { 'a:b': { usd: 2, ts: 1 }, 'zz': { usd: 1, ts: 1 } } }), { at: 1, coins: { 'a:b': { usd: 2, conf: null, ts: 1, ch24: null } } });
 });
 
-test('manifest: CSP connect-src and host_permissions = RPC hosts + non-EVM nodes + coins.llama.fi (chat proxy added only at build)', () => {
+test('manifest: CSP connect-src = RPC hosts + non-EVM nodes + coins.llama.fi (chat proxy added only at build); no host_permissions', () => {
   const man = JSON.parse(fs.readFileSync(new URL('../static/manifest.json', import.meta.url), 'utf8'));
   const rpc = [...new Set(LIVE_CHAINS.flatMap(c => [c.rpc, ...(c.rpcFallback || [])]).map(u => new URL(u).origin))];
   const connect = man.content_security_policy.extension_pages.match(/connect-src ([^;]*)/)[1].trim().split(/\s+/);
   assert.deepEqual([...connect].sort(), [...rpc, LLAMA_ORIGIN].sort());
-  assert.deepEqual([...man.host_permissions].sort(), [...rpc, LLAMA_ORIGIN].map(o => o + '/*').sort());
+  assert.deepEqual(man.host_permissions, [], 'no host_permissions in the source manifest (v0.2.7): network reach = CSP connect-src');
   const b = fs.readFileSync(new URL('../build.mjs', import.meta.url), 'utf8');
   assert.match(b, /export const EXTRA_HOSTS = \['https:\/\/coins\.llama\.fi'\];/, 'build.mjs: explicit list of non-RPC hosts');
   const dist = new URL('../dist/manifest.json', import.meta.url);

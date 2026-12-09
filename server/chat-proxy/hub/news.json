@@ -1,13 +1,64 @@
 {
   "v": 1,
-  "updated": "2026-12-08",
+  "updated": "2026-12-09",
   "banner": {
-    "id": "pass-2026-12",
+    "id": "points-2026-12",
     "kicker": "Tide Hub",
-    "title": "Tide Pass is coming",
-    "text": "Hold TIDE, unlock more of the wallet. Releases and news inside."
+    "title": "Tide Points are here",
+    "text": "Earn points, unlock perks without TIDE. Releases and news inside."
   },
   "items": [
+    {
+      "id": "rel-0.2.7",
+      "kind": "release",
+      "date": "2026-12-09",
+      "title": "Tide Wallet 0.2.7",
+      "text": "Tide Points, and no site access at install.",
+      "bullets": [
+        "Tide Points: link one account here and earn points; 500 open the Ripple perks without TIDE, 2000 add early posts",
+        "Points come from actions our server can check and from work the team rewards; they unlock features only",
+        "Roadmap votes are open to 500+ points, and the first vote in a poll earns 10",
+        "Installing the wallet no longer lists node addresses: it asks for no site access"
+      ]
+    },
+    {
+      "id": "rel-0.2.6",
+      "kind": "release",
+      "date": "2026-12-09",
+      "title": "Tide Wallet 0.2.6",
+      "text": "Bring the wallets you already have.",
+      "bullets": [
+        "Account menu → Add or import a wallet: a new account, a recovery phrase, a private key, or watch an address",
+        "Imported keys are encrypted on this device with a key from your own phrase",
+        "Watch-only accounts show balances and history; nothing can be sent from them"
+      ]
+    },
+    {
+      "id": "news-proof",
+      "kind": "news",
+      "date": "2026-12-09",
+      "title": "Check the refusals yourself",
+      "text": "A refusal leaves nothing on chain, so the Proof page now shows how to re-run all 25 steps on an empty wallet: no money, no gas, the same rails code.",
+      "bullets": []
+    },
+    {
+      "id": "rel-0.2.5",
+      "kind": "release",
+      "date": "2026-12-09",
+      "title": "Tide Wallet 0.2.5",
+      "text": "The chat guide matches the release: no \"Offline only\" setting since 0.2.3.",
+      "bullets": []
+    },
+    {
+      "id": "rel-0.2.4",
+      "kind": "release",
+      "date": "2026-12-09",
+      "title": "Tide Wallet 0.2.4",
+      "text": "The rails, proven on Ethereum mainnet through the extension (25 of 25).",
+      "bullets": [
+        "Fix: a site can now ask for its own slippage within the limit; above it the swap is refused"
+      ]
+    },
     {
       "id": "rel-0.2.3",
       "kind": "release",
@@ -107,14 +158,35 @@
       "alt": "Tide Pass, soon: hold TIDE, unlock the wallet. Ripple 0.01%, Current 0.1%, Tide 0.5%."
     },
     {
-      "id": "rel-0.2.2",
-      "img": "hub/slide-2.webp",
-      "alt": "Release 0.2.2: read it before you sign. ETH to dollar input, mainnet agents."
-    },
-    {
       "id": "vote",
       "img": "hub/slide-3.webp",
       "alt": "Tide tier roadmap: you vote what ships next."
+    }
+  ],
+  "quests": [
+    {
+      "id": "proof-dry-run",
+      "title": "Re-run the refusals yourself",
+      "pts": 150,
+      "until": "2027-02-01T00:00:00Z",
+      "text": "Run the dry proof from PROOF.md on an empty wallet and share your result (the JSON file or a screenshot).",
+      "how": "Send it to support@tidewallet.cc with your linked address."
+    },
+    {
+      "id": "first-agent",
+      "title": "Connect your first agent",
+      "pts": 100,
+      "until": "2027-02-01T00:00:00Z",
+      "text": "Connect an agent site with rails on a test network and let it make one payment below the line.",
+      "how": "Send the transaction link to support@tidewallet.cc with your linked address."
+    },
+    {
+      "id": "guide",
+      "title": "Write a guide",
+      "pts": 300,
+      "until": "2027-02-01T00:00:00Z",
+      "text": "A post, thread or video that shows how Tide Wallet rails work. Your own words, no paid promotion.",
+      "how": "Send the link to support@tidewallet.cc with your linked address."
     }
   ]
 }

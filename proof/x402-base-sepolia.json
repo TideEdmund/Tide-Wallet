@@ -1,0 +1,32 @@
+{
+  "network": "Base Sepolia (eip155:84532), test USDC",
+  "at": "2026-12-09T17:01:07.777Z",
+  "facilitator": "https://x402.org/facilitator",
+  "payer": "0x21FCc7656ACe14dfD3256526B0bDd2892aC064d3",
+  "payTo": "0x87E8a601Fd7Ed7fe5e3C9522F4127956d93EBDb6",
+  "amount": "0.01 USDC per call",
+  "steps": [
+    {
+      "step": "new API, owner clicked \"Always allow this API\"",
+      "waited": true,
+      "status": 200,
+      "body": {
+        "city": "Test",
+        "tempC": 21
+      },
+      "transaction": "0x46b18d78374976447108b6f0de620f4719099ff61fd58ecdf6a73111c3029eac",
+      "link": "https://sepolia.basescan.org/tx/0x46b18d78374976447108b6f0de620f4719099ff61fd58ecdf6a73111c3029eac"
+    },
+    {
+      "step": "allowed API, below the threshold: paid without asking",
+      "waited": false,
+      "status": 200,
+      "body": {
+        "city": "Test",
+        "tempC": 21
+      },
+      "transaction": "0x33e627c580aa6beb6b9c99eab00d7071c98717a5165657162bdc9eb222fdf937",
+      "link": "https://sepolia.basescan.org/tx/0x33e627c580aa6beb6b9c99eab00d7071c98717a5165657162bdc9eb222fdf937"
+    }
+  ]
+}

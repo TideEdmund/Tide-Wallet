@@ -59,16 +59,17 @@ const csp = man.content_security_policy.extension_pages;
 for (const c of CHAINS) for (const u of [c.rpc, ...(c.rpcFallback || [])]) {          // primary and fallback RPCs
   const o = new URL(u).origin;
   if (!csp.includes(o)) bad.push('CSP connect-src misses ' + o);
-  if (!man.host_permissions.includes(o + '/*')) bad.push('host_permissions misses ' + o);
 }
 const connect = ((csp.match(/connect-src ([^;]*)/) || [])[1] || '').trim().split(/\s+/);
 // content script only on connected sites: no static content_scripts; bg.js registers it (chrome.scripting) with the owner's permission
 if (man.content_scripts) bad.push('manifest has static content_scripts: the bridge must be registered per connected site');
 for (const p of ['notifications', 'scripting', 'storage', 'sidePanel', 'alarms']) if (!man.permissions.includes(p)) bad.push('permission missing: ' + p);
 for (const p of ['tabs', '<all_urls>', 'webRequest', 'cookies', 'history']) if (man.permissions.includes(p)) bad.push('permission not wanted: ' + p);
-const RPC_HP = CHAINS.flatMap(c => [c.rpc, ...(c.rpcFallback || [])]).map(u => new URL(u).origin + '/*'), DEV_HP = RELEASE ? [] : ['http://localhost/*', 'http://127.0.0.1/*'];
-const EXTRA_HP = EXTRA_HOSTS.map(h => h + '/*');
-if ([...man.host_permissions].sort().join() !== [...RPC_HP, ...EXTRA_HP, ...DEV_HP].sort().join()) bad.push('host_permissions must be exactly the RPC hosts + ' + EXTRA_HOSTS.join(' ') + (RELEASE ? '' : ' + localhost (dev)') + ': ' + man.host_permissions.join(' '));
+// v0.2.7: no host_permissions in the release. Every RPC, DefiLlama and the chat server answer CORS for the extension origin, so the wallet
+// needs no site access to call them, and Chrome's install dialog lists no sites. Where it may connect is CSP connect-src (checked here).
+// Dev: only localhost (an agent page connects without the Chrome dialog in e2e tests).
+const DEV_HP = RELEASE ? [] : ['http://localhost/*', 'http://127.0.0.1/*'];
+if ([...(man.host_permissions || [])].sort().join() !== [...DEV_HP].sort().join()) bad.push('host_permissions must be ' + (RELEASE ? 'empty in a release (network reach = CSP connect-src)' : 'only localhost in dev') + ': ' + (man.host_permissions || []).join(' '));
 for (const h of EXTRA_HOSTS) { if (connect.filter(x => x === h).length !== 1) bad.push('CSP connect-src must list ' + h + ' exactly once'); if (new URL(h).origin !== h || !h.startsWith('https://')) bad.push('extra host must be a bare https origin: ' + h); }
 if ((man.optional_host_permissions || []).sort().join() !== ['http://127.0.0.1/*', 'http://localhost/*', 'https://*/*'].join()) bad.push('optional_host_permissions must be https://*/*, http://localhost/*, http://127.0.0.1/*');
 if (CHAINS.some(c => (c.rpcFallback || []).length !== 1)) bad.push('every live network needs exactly one fallback RPC');

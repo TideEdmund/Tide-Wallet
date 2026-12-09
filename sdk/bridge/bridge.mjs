@@ -166,6 +166,8 @@ export async function startBridge(opt = {}) {
     'POST /v1/check': b => ['check', pick(b, ['type', 'chain', 'amount', 'to', 'from', 'source', 'asset'])],
     'POST /v1/pay': b => ['pay', pick(b, ['chain', 'amount', 'to', 'source', 'what', 'asset', 'idempotencyKey', 'waitForApproval'])],
     'POST /v1/swap': b => ['swap', pick(b, ['chain', 'from', 'to', 'amount', 'source', 'what', 'slippageBps', 'idempotencyKey', 'waitForApproval'])],
+    // x402: the agent got 402 from an API; the wallet signs the payment if the rails allow (or the owner approves). Returns payment { header, value }.
+    'POST /v1/x402': b => ['x402', pick(b, ['url', 'header', 'body', 'what', 'idempotencyKey', 'waitForApproval'])],
     // trading: the owner approves a plan and an order ONCE in the wallet; the bridge only passes them on (the wallet checks rails and budget)
     'POST /v1/plan': b => ['plan', pick(b, ['type', 'params', 'schedule', 'until', 'maxRuns', 'budget', 'source', 'what'])],
     'GET /v1/plans': () => ['plans', {}],
@@ -193,7 +195,7 @@ export async function startBridge(opt = {}) {
     const who = clean(req.headers['x-agent-name'], 40) || 'agent';
     const t0 = Date.now();
     let out;
-    const ik = (op === 'pay' || op === 'swap') && params.idempotencyKey != null ? clean(params.idempotencyKey, 128) : null;
+    const ik = (op === 'pay' || op === 'swap' || op === 'x402') && params.idempotencyKey != null ? clean(params.idempotencyKey, 128) : null;
     if (ik) {
       const fp = op + JSON.stringify({ ...params, idempotencyKey: undefined, waitForApproval: undefined });
       const prev = idem.get(ik);

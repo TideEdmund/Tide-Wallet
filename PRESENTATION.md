@@ -71,7 +71,7 @@ Counters reset in UTC (day 00:00, week Monday, month the 1st). Only actions that
 - `window.tide` exists **only on sites the owner connected**; there are no static content scripts.
 - The site's origin is taken from Chrome, never from the page. One site = one agent; a site sees only its own agent.
 - Every network has a primary and a fallback public node, no API keys; `chainId` is checked before every signature.
-- The extension's CSP and host permissions are **exactly** this list of hosts. The build fails otherwise. → [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- The extension's CSP is **exactly** this list of hosts, and it asks for no site access at install. The build fails otherwise. → [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 
 ---
 

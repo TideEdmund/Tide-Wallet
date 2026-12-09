@@ -66,3 +66,14 @@ test('without modelFirst (the demo without a server) the old local answers stay'
   const r = await C.send({ text: 'swap 0.1 ETH to USDC', ...CTX });
   assert.equal(r.ok, true); assert.ok(r.reply.proposal, 'local swap card'); assert.ok(!r.reply.failed);
 });
+
+test('Tide Pass in the chat: only the tier-only token goes, as x-tide-tier; an address-bearing pass token never travels with a message', async () => {
+  for (const [tok, want] of [['c1.' + 'eyJ0IjoidGlkZSIsImUiOjF9' + '.' + 'A'.repeat(43), true], ['v1.' + 'eyJhIjoiMHgxMjM0NTYifQ' + '.' + 'B'.repeat(43), false], [null, false]]) {
+    const heads = [];
+    const fetch = async (url, init) => { heads.push(init.headers || {}); return { ok: true, headers: { get: () => 'application/json' }, json: async () => ({ text: 'Model answer.', proposal: null }) }; };
+    const C = createChat({ store: mem(), proxyUrl: 'http://localhost:8787', fetch, modelFirst: true, passToken: () => tok });
+    await C.ackNotice(); await ask(C, 'explain the rails to me');
+    const h = heads[0]; assert.equal(h['x-tide-pass'], undefined, 'no x-tide-pass header with chat');
+    assert.equal(h['x-tide-tier'], want ? tok : undefined, String(tok).slice(0, 3));
+  }
+});

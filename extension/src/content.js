@@ -5,7 +5,7 @@
   'use strict';
   if (window.__tideBridge) return; window.__tideBridge = true;            // isolated world: the page cannot see this marker
   var CH = 'tidemark-v1', METHODS = ['tide_connect', 'tide_info', 'tide_propose', 'tide_swap', 'tide_check', 'tide_status', 'tide_disconnect',
-    'tide_plan', 'tide_plans', 'tide_plan_cancel', 'tide_order', 'tide_orders', 'tide_order_cancel', 'tide_report'];
+    'tide_plan', 'tide_plans', 'tide_plan_cancel', 'tide_order', 'tide_orders', 'tide_order_cancel', 'tide_report', 'tide_x402'];
   var port = null, inflight = new Set();
   function reply(id, r) { window.postMessage({ ch: CH, dir: 'in', id: id, r: r }, location.origin); }
   function getPort() {

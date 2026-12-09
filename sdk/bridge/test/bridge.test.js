@@ -215,3 +215,18 @@ test('idempotency journal fails closed: unreadable or unwritable journal refuses
   const j = openIdemJournal(path.join(dir, 'fresh', 'idem.json'));
   assert.ok(j.start('k', 'fp'), 'missing file is fine'); assert.equal(j.get('k').state, 'inflight');
 });
+
+test('x402 through the bridge: POST /v1/x402 returns the payment header; fetchPaid pays a 402 API and retries once', async () => {
+  const { TideBridgeClient } = await import('../../agent-js/src/bridge-client.js');
+  const b = await start(); const w = fakeWallet({ connected: true }); const pg = fakePage(b, w);
+  try {
+    await until(() => b.isOnline());
+    const r = await req(b.port, 'POST', '/v1/x402', { token: b.token, body: { url: 'https://api.weather.example/v1', header: 'eyJ4NDAyVmVyc2lvbiI6Mn0=' } });
+    assert.equal(r.status, 200); assert.equal(r.json.status, 'sent'); assert.equal(r.json.payment.header, 'PAYMENT-SIGNATURE');
+    const c = new TideBridgeClient({ url: 'http://127.0.0.1:' + b.port, token: b.token, name: 'x402-bot' }), seen = [];
+    const api = async (url, init) => { const h = new Headers((init && init.headers) || {}); seen.push(h.get('PAYMENT-SIGNATURE')); return h.get('PAYMENT-SIGNATURE') ? new Response('{"ok":1}', { status: 200 }) : new Response('{}', { status: 402, headers: { 'PAYMENT-REQUIRED': 'eyJ4NDAyVmVyc2lvbiI6Mn0=' } }); };
+    const res = await c.fetchPaid('https://api.weather.example/v1', {}, { fetch: api }); assert.equal(res.status, 200); assert.deepEqual(seen, [null, 'cGFpZA==']);
+    w.st.agent.canX402 = false;
+    await assert.rejects(c.fetchPaid('https://api.weather.example/v1', {}, { fetch: api }), e => e.code === 'X402_OFF');
+  } finally { pg.stop && pg.stop(); await b.close(); }
+});

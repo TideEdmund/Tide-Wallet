@@ -1,0 +1,20 @@
+{
+  "name": "tide-rails-7702-prototype",
+  "private": true,
+  "version": "0.0.1",
+  "description": "Research prototype: Tide Wallet rails enforced on chain through EIP-7702. Test networks only, not audited.",
+  "type": "module",
+  "scripts": {
+    "build": "node compile.mjs",
+    "test": "node compile.mjs && node test.mjs"
+  },
+  "dependencies": {
+    "@ethereumjs/common": "^10.1.3",
+    "@ethereumjs/evm": "^10.1.3",
+    "@ethereumjs/tx": "^10.1.3",
+    "@ethereumjs/util": "^10.1.3",
+    "@ethereumjs/vm": "^10.1.3",
+    "solc": "^0.8.28",
+    "viem": "^2.58.10"
+  }
+}

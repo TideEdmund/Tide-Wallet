@@ -570,7 +570,13 @@
       },
       link: function () { return Promise.resolve({ ok: false, code: 'DEMO', message: 'Not in the demo.' }); },
       unlink: function () { return Promise.resolve({ ok: true }); }, vote: function () { return Promise.resolve({ ok: false, code: 'DEMO', message: 'Not in the demo.' }); },
-      seen: function () { return Promise.resolve({ ok: true }); }, state: function () { return Promise.resolve({ ok: true, link: null, server: false }); }
+      seen: function () { return Promise.resolve({ ok: true }); }, state: function () { return Promise.resolve({ ok: true, link: null, server: false }); },
+      // Tide Points in the demo: a sample linked account and board; linking is not available here
+      points: function () { return Promise.resolve({ ok: true, server: false, demo: true, linked: { address: '0x5a5A5a5A5a5A5a5A5a5A5a5A5a5A5a5A5a5A5A5A', total: 640, level: 1, rank: 3, next: { level: 2, min: 2000, left: 1360 },
+        invites: { code: 'TIDE7K2M', pending: 1, counted: 2 }, quests: ['proof-dry-run'], recent: [{ act: 'bug', pts: 400, src: 'team', note: 'Bug report: swap rounding' }, { act: 'vote', pts: 10, src: 'auto', note: 'Voted in a roadmap poll' }, { act: 'link', pts: 100, src: 'auto', note: 'Linked an address' }] },
+        top: [{ rank: 1, address: '0x7a1c…2e90', total: 2310, level: 2 }, { rank: 2, address: '0x33fd…a1b7', total: 980, level: 1 }, { rank: 3, address: '0x5a5A…5A5A', total: 640, level: 1 }] }); },
+      pointsLink: function () { return Promise.resolve({ ok: false, code: 'DEMO', message: 'Not in the demo.' }); },
+      pointsUnlink: function () { return Promise.resolve({ ok: true }); }
     };
     API._tick = function () { tickApprovals(); };
     API._internals = { get: function () { return S; } }; // tests only

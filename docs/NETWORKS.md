@@ -49,7 +49,7 @@ All EVM accounts derive from one recovery phrase at `m/44'/60'/0'/0/i` (up to 20
 
 ### EVM RPC endpoints
 
-Public endpoints, no API keys. The build refuses any host that is not in this list (CSP `connect-src` and `host_permissions` must match `chains.js` exactly). The wallet switches to the fallback on a network error, a 12 s timeout, an HTTP error or a rate limit; node errors (for example a revert) are not retried elsewhere. The primary is tried again after one minute. `node tools/check-chains.mjs` checks every endpoint live.
+Public endpoints, no API keys. The build refuses any host that is not in this list (CSP `connect-src` must match `chains.js` exactly). Since 0.2.7 the manifest has no `host_permissions`: every node answers CORS for the extension, so Chrome's install dialog lists no sites. The wallet switches to the fallback on a network error, a 12 s timeout, an HTTP error or a rate limit; node errors (for example a revert) are not retried elsewhere. The primary is tried again after one minute. `node tools/check-chains.mjs` checks every endpoint live.
 
 | Network | Primary | Fallback | Explorer |
 |---|---|---|---|

@@ -111,6 +111,10 @@ export class TideAgent {
   pay(p: PayParams & { waitForApproval: true }, opt?: object): Promise<Sent | Refused | Final>;
   pay(p: PayParams, opt?: { waitForApproval?: boolean; signal?: AbortSignal }): Promise<PayResult | Final>;
   swap(p: SwapParams, opt?: { waitForApproval?: boolean; signal?: AbortSignal }): Promise<PayResult | Final>;
+  /** x402: pay an API that answered 402 (header = PAYMENT-REQUIRED value for v2, body = the 402 JSON for v1). A sent result carries payment. */
+  x402(p: { url: string; header?: string; body?: unknown; what?: string; idempotencyKey?: string; waitForApproval?: boolean }, opt?: { waitForApproval?: boolean; signal?: AbortSignal }): Promise<(PayResult & { payment?: { header: 'PAYMENT-SIGNATURE' | 'X-PAYMENT'; value: string } }) | Final>;
+  /** fetch() that pays a 402 through the wallet's rails (waiting for the owner if needed) and retries once. Throws TideError if not paid. */
+  fetch(url: string | URL, init?: RequestInit, opt?: { what?: string; waitForApproval?: boolean; fetch?: typeof fetch }): Promise<Response & { tidePayment?: { receipt: unknown; settlement: string | null } }>;
   status(approvalId: string, opt?: { signal?: AbortSignal }): Promise<{ status: 'pending' | 'sending' | 'approved' | 'cancelled' | 'expired' | 'unknown'; expiresAt?: number; receipt?: any; message?: string }>;
   waitApproval(approvalId: string, opt?: { expiresAt?: number; signal?: AbortSignal; pollMs?: number }): Promise<Final>;
   disconnect(opt?: { signal?: AbortSignal }): Promise<{ ok?: boolean }>;

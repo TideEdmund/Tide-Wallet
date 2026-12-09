@@ -36,3 +36,24 @@ export function tierOf(balance, supply) {
 export function proofMessage(address, ts, nonce) {
   return 'Tide Pass\nLink this address to the Tide Wallet assistant.\nThis is not a transaction and costs nothing.\nAddress: ' + address + '\nChain: Robinhood Chain\nTime: ' + new Date(ts).toISOString() + '\nNonce: ' + nonce;
 }
+
+// ---------- Tide Points (server: points.mjs) ----------
+// Points come from actions the server can check and from team awards. They open the same perks without holding TIDE:
+// level 1 = the Ripple perks and roadmap votes, level 2 = also early posts. No chat boost: points are never sent with chat messages.
+// No payouts and no conversion is promised; points unlock features only.
+export const POINT_LEVELS = [
+  { level: 1, min: 500, name: 'Ripple by points', perks: { ...TIERS[0].perks, chatBoost: 0, vote: true } },
+  { level: 2, min: 2000, name: 'Early access', perks: { ...TIERS[0].perks, chatBoost: 0, vote: true, early: true } }
+];
+export const pointsLevelOf = total => POINT_LEVELS.reduce((l, x) => (total >= x.min ? x.level : l), 0);
+// perks of a TIDE tier and a points level together: the better of each perk, themes joined
+export function mergePerks(a, b) {
+  if (!b) return { ...a };
+  return { openPerAgent: Math.max(a.openPerAgent, b.openPerAgent), sessionHours: Math.max(a.sessionHours, b.sessionHours), themes: [...new Set([...a.themes, ...b.themes])],
+    badge: a.badge || b.badge, chatBoost: Math.max(a.chatBoost, b.chatBoost), early: a.early || b.early, vote: a.vote || b.vote };
+}
+export const perksFor = (tier, level) => mergePerks(perksOf(tier), (POINT_LEVELS.filter(x => x.level <= (level || 0)).pop() || {}).perks || null);
+// The message an owner signs to link one address to Tide Points (opt-in). Plain text, no transaction.
+export function pointsMessage(address, ts, nonce) {
+  return 'Tide Points\nLink this address to Tide Points.\nThis is not a transaction and costs nothing.\nAddress: ' + address + '\nTime: ' + new Date(ts).toISOString() + '\nNonce: ' + nonce;
+}

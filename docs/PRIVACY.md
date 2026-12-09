@@ -19,7 +19,7 @@ What the Tide Wallet extension keeps, what leaves your device, and where it goes
 
 ## Network requests the extension makes
 
-The extension can reach only the hosts below: the build checks that the CSP `connect-src` and `host_permissions` are exactly these and refuses any other. None of these requests contains your phrase, password or keys.
+The extension can reach only the hosts below: the build checks that the CSP `connect-src` is exactly these and refuses any other. Since 0.2.7 the extension asks for **no site access at install** (`host_permissions` is empty): these public nodes answer the wallet's requests through standard CORS, so it needs no permission to "read and change data" on them. None of these requests contains your phrase, password or keys.
 
 | Host(s) | When | What it receives |
 |---|---|---|
@@ -28,7 +28,7 @@ The extension can reach only the hosts below: the build checks that the CSP `con
 | `coins.llama.fi` (DefiLlama) | mainnet USD prices and 24 h change | the **same fixed list of all built-in tokens**, in fixed batches, identical for every user; no address, no holdings, no cookies, no referrer. Never on test networks. |
 | Chat server (`api.tidewallet.cc` in release builds): `POST /chat` | when you send a chat message that is not one of the quick buttons, after the first-message notice | the summary described below |
 | Chat server: `GET /hub/news` (Tide Hub) | when the wallet shows the Tide Hub banner or tab: at most every 10 minutes, or when you press *Refresh* in the Hub | nothing about you: a plain request with no address, balance or id. If you linked a Tide Pass, the 24-hour pass token is attached (see below). Like any server, your IP address. |
-| Chat server: `POST /pass/link`, `POST /hub/vote` (Tide Pass) | only when you press *Link pass* or vote | see *Tide Pass* below |
+| Chat server: `POST /pass/link`, `POST /hub/vote`, `/points/*` (Tide Pass, Tide Points) | only when you press *Link pass* or vote | see *Tide Pass* below |
 | Block explorers, faucets | only when you click a link | opened in a normal browser tab; the extension sends them nothing |
 
 ### Nodes by network
@@ -70,6 +70,30 @@ The extension can reach only the hosts below: the build checks that the CSP `con
 - The chat server forwards the summary to an AI model provider through an OpenAI-compatible API to write the answer, and logs only method, path, status, timing and model tier, not message text (`server/chat-proxy/server.mjs`).
 - The assistant only proposes. Every swap, send, approval and agent change happens when you press the button.
 
+## Tide Points (optional)
+
+Tide Points are earned for actions our server can check (linking an address, a roadmap vote) and for work the team rewards by hand (bug reports, quests). They unlock product features only: no payouts, no conversion is promised.
+
+- **Nothing is sent until you press *Link* in Tide Hub.** Linking signs a plain-text message with one account (not a transaction, costs nothing). The server checks the signature and returns a points token valid for 30 days; it stays on your device.
+- **What the server keeps:** that one address and a ledger of its points (action, points, time, whether it was automatic or awarded by the team, and the team's note). Nothing else about you, and nothing from your other accounts.
+- **Where the token goes:** only to the Tide Hub requests (news, votes, points). It is **never** sent with chat messages, so chat questions are not tied to the address.
+- **The public board** shows the top addresses shortened (`0x12…ab34`) with their points.
+- **Invites (optional).** If you enter someone's invite code when you link, the server keeps your address and theirs as a pending invite, and reads the transaction count (nonce) of your address on Ethereum, Base, Arbitrum, OP and Polygon from public nodes, to count the invite only after your wallet is really used (3 transactions within 30 days).
+- **Agent payments for points.** When your linked address has agent payments or swaps that went through Tide, the wallet sends their transaction hashes (only those from the linked address) so the server can check them on chain. Transactions are public anyway; this ties them to your points.
+- **The `tide` tag on agent transactions.** Agent payments and swaps carry a short ERC-8021 attribution suffix (`tide`) at the end of the transaction data, visible on chain. Your own sends and swaps carry nothing.
+- **Unlink** removes the token from your device. To have the address and its ledger deleted from the server, write to support@tidewallet.cc.
+
+## API payments (x402)
+
+When an agent pays an API that asks for x402, the wallet signs a USDC authorization with the agent's account and gives it to the agent page, which sends it to that API. The API and its payment service see the authorization (your agent account's address, the amount, the payee) and settle it on chain, where it is public. Our servers are not involved.
+
+## Phone alerts (optional, Telegram)
+
+- **Off until you link it** in Menu → Phone alerts. The wallet makes a random device id and key; our server keeps the id, a hash of the key and your Telegram chat id. No address, no balance.
+- **What an alert contains:** the agent's name, the amount, the coin and the network of a request that waits for you, and how long you have. No addresses. It goes through our server and Telegram.
+- **What the phone can do:** Decline that request or Stop all agents. It can never approve or send anything: approving stays in the wallet.
+- **Unlink** in the same place; to have the device record deleted, write to support@tidewallet.cc.
+
 ## Tide Pass (future TIDE token)
 
 Tide Pass is not live yet: the TIDE token does not exist, and the wallet shows *Soon*. When it is live:
@@ -77,6 +101,7 @@ Tide Pass is not live yet: the TIDE token does not exist, and the wallet shows *
 - **Your tier is computed on your device.** The wallet reads the TIDE balance of its own accounts and the total supply from Robinhood Chain nodes (a public read, like any balance). Nothing about the result is sent anywhere.
 - **Linking the pass is optional** and is the only time an address goes to our server. *Link pass* signs a plain-text message (not a transaction, costs nothing) with the account that holds the most TIDE. The server checks the signature and reads that address's TIDE balance, then returns a pass token valid for 24 hours. The server keeps no list of linked addresses; the address is inside the token, which stays on your device.
 - **Votes (Tide tier only).** A vote stores your address and your choice for that poll on the server (one vote per address, replaced if you vote again), so that each holder votes once. When votes are kept on disk they are in one file (`votes.json`) on the server; without a data folder they live in memory until a restart. Votes are not published with addresses; only counts are shown.
+- **The chat never gets your address.** For a bigger assistant budget the chat sends only a *tier token*: the tier and an expiry, no address. It is the same token for every holder of that tier on the same day, so it cannot tell holders apart. The pass token with your address goes only to the Tide Hub requests.
 - **Unlink** removes the token from your device. To have a vote deleted, write to support@tidewallet.cc.
 
 ## Agent sites
@@ -96,6 +121,7 @@ A site sees nothing until you press *Connect this site* and allow it in Chrome's
 - **Remove wallet:** Settings → *Remove wallet from this browser* (password required). Removing the extension deletes its data too.
 - **Chat:** *Clear history* in the chat settings.
 - **Tide Pass:** *Unlink* in Tide Hub removes the pass token from your device.
+- **Tide Points:** *Unlink* removes the points token from your device; to delete the address and its points on the server, write to support@tidewallet.cc.
 - Keep your recovery phrase: without it funds cannot be reached again. Nobody holds a copy.
 
 ## Third parties

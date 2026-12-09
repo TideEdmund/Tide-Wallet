@@ -30,6 +30,7 @@ export function fakePage(b, wallet, opt = {}) {
       case 'check': return t.check(p);
       case 'pay': return t.pay(p);
       case 'swap': return t.swap(p);
+      case 'x402': return t.x402(p);
       case 'status': return t.status(p.approvalId);
       case 'wait': return t.waitApproval(p.approvalId, { expiresAt: p.expiresAt, pollMs: 20 });
       case 'plan': { const x = await t.plan(p); delete x.wait; return x; }        // the same operations as bridge/public/bridge.js

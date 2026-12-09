@@ -46,6 +46,12 @@ export function fakeWallet(o = {}) {
       case 'tide_info':
         if (st.pending && Date.now() > st.connectExp) st.pending = false;
         return st.connected ? ok({ connected: true, locked: st.locked, agent: view() }) : ok({ connected: false, pending: st.pending, allowed: st.allowed, locked: st.locked });
+      case 'tide_x402': {                                                    // x402: allowed unless the agent turned it off; no real signature
+        if (st.agent.canX402 === false) return { ok: false, verdict: 'refused', rail: 'chart', code: 'X402_OFF', message: 'API payments are off.' };
+        if (!params.url || (!params.header && !params.body)) return bad('BAD_ARG', 'Give the URL and the 402 answer.');
+        const payment = { header: 'PAYMENT-SIGNATURE', value: 'cGFpZA==' };
+        return ok({ verdict: 'allowed', receipt: { id: 'rc-x' + (++st.n), kind: 'x402', payment }, payment });
+      }
       case 'tide_propose': case 'tide_swap': {
         if (!st.connected) return bad('NOT_CONNECTED');
         if (st.locked) return bad('LOCKED', 'Tide Wallet is locked.');

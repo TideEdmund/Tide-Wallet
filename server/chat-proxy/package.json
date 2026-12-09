@@ -10,7 +10,7 @@
   },
   "scripts": {
     "start": "node --env-file-if-exists=.env server.mjs",
-    "test": "node test-proxy.mjs && node test-pass.mjs",
+    "test": "node test-proxy.mjs && node test-pass.mjs && node test-points.mjs && node test-telegram.mjs",
     "eval": "node eval/eval.mjs",
     "eval:live": "node --env-file-if-exists=.env eval/eval.mjs --live --limit 10"
   }

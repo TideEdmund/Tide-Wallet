@@ -123,9 +123,9 @@ class RateLimiter {
 }
 
 // Methods the wallet counts against its 30/min limit (tide_info is not counted).
-const LIMITED = new Set(['tide_connect', 'tide_propose', 'tide_swap', 'tide_status', 'tide_check', 'tide_plan', 'tide_plans', 'tide_plan_cancel', 'tide_order', 'tide_orders', 'tide_order_cancel', 'tide_report']);
+const LIMITED = new Set(['tide_connect', 'tide_propose', 'tide_swap', 'tide_x402', 'tide_status', 'tide_check', 'tide_plan', 'tide_plans', 'tide_plan_cancel', 'tide_order', 'tide_orders', 'tide_order_cancel', 'tide_report']);
 // money moves and proposals: never retried after UNAVAILABLE (the wallet may have taken them), long timeout
-const MONEY = new Set(['tide_propose', 'tide_swap', 'tide_plan', 'tide_order']);
+const MONEY = new Set(['tide_propose', 'tide_swap', 'tide_x402', 'tide_plan', 'tide_order']);
 
 // ---------- provider ----------
 // Waits for window.tide (or the tide#initialized event). In Node pass { provider }.
@@ -346,6 +346,33 @@ class TideAgent {
     return this._money('tide_swap', { chain: p.chain, from: p.from, to: p.to, amount: p.amount, source: p.source, what: p.what, slippageBps: p.slippageBps }, p, opt);
   }
 
+  // ---------- x402: paying HTTP APIs that answer 402 Payment Required ----------
+  // x402({ url, header?, body?, what? }): header = the PAYMENT-REQUIRED value (x402 v2), body = the 402 JSON (v1). Same shapes as pay():
+  // sent (with payment: { header, value } to put on the retry) | refused | pending (the owner decides; a new API always asks first).
+  x402(p, opt) {
+    p = p || {};
+    return this._money('tide_x402', { url: p.url, header: p.header, body: p.body, what: p.what }, p, opt);
+  }
+  // fetch(url, init?, opt?): like fetch(); a 402 is paid through the wallet's rails (waiting for the owner if needed) and the request is
+  // retried once with the payment header. Other statuses come back untouched. Throws TideError when the wallet does not pay.
+  // The returned Response has tidePayment = { receipt, settlement } (settlement: the PAYMENT-RESPONSE header, base64, if the API sent it).
+  async fetch(url, init, opt) {
+    opt = opt || {};
+    const f = opt.fetch || globalThis.fetch.bind(globalThis);
+    const first = await f(url, init);
+    if (first.status !== 402) return first;
+    const header = first.headers.get('PAYMENT-REQUIRED');
+    let body; if (!header) { try { body = await first.clone().json(); } catch (e) { body = undefined; } }
+    const out = await this.x402({ url: String(url), header: header || undefined, body, what: opt.what }, { ...opt, waitForApproval: opt.waitForApproval !== false });
+    if (out.status !== 'sent') throw new TideError(out.code || (out.status === 'pending' ? 'NEEDS_APPROVAL' : 'NOT_PAID'), out.message || 'The wallet did not pay this API.', { data: out, retryable: false });
+    const pay = out.payment || (out.receipt && out.receipt.payment);
+    if (!pay || !pay.header || !pay.value) throw new TideError('NOT_PAID', 'The wallet returned no payment header.', { data: out, retryable: false });
+    const h = new Headers((init && init.headers) || {}); h.set(pay.header, pay.value);
+    const second = await f(url, { ...(init || {}), headers: h });
+    try { second.tidePayment = { receipt: out.receipt || null, settlement: second.headers.get('PAYMENT-RESPONSE') || second.headers.get('X-PAYMENT-RESPONSE') || null }; } catch (e) { /* frozen Response */ }
+    return second;
+  }
+
   // ---------- trading: plans and orders (the owner approves each ONCE; every step still goes through the rails) ----------
   // plan({ type: 'dca'|'rebalance'|'recurring_payment', params, schedule, until?, maxRuns?, budget, source, what? })
   //   -> { status: 'pending', planId, expiresAt, wait() } | { status: 'refused', rail, code, message, explain }
@@ -420,7 +447,7 @@ class TideAgent {
   }
 
   _normalize(r, opt) {
-    if (r.verdict === 'allowed') return { status: 'sent', receipt: r.receipt || null, receiptId: r.receiptId || (r.receipt && r.receipt.id) || null };
+    if (r.verdict === 'allowed') return { status: 'sent', receipt: r.receipt || null, receiptId: r.receiptId || (r.receipt && r.receipt.id) || null, ...(r.payment || (r.receipt && r.receipt.payment) ? { payment: r.payment || r.receipt.payment } : {}) };
     if (r.verdict === 'refused') return { status: 'refused', rail: r.rail || null, code: r.code, message: r.message || explainRefusal(r.code), explain: explainRefusal(r.code) };
     if (r.verdict === 'needs_approval') {
       const approvalId = r.approvalId, expiresAt = r.expiresAt;

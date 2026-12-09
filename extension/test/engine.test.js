@@ -6,7 +6,7 @@ import { parseTransaction, recoverTransactionAddress, decodeFunctionData, erc20A
 import { mnemonicToAccount } from 'viem/accounts';
 import { createEngine } from '../src/core/engine.js';
 import { CHAINS, TOKENS, DEX } from '../src/core/chains.js';
-import { ROUTER_ABI, makeTransport, priceSane, change24 } from '../src/core/engine.js';
+import { ROUTER_ABI, makeTransport, priceSane, change24, ERC8021_SUFFIX } from '../src/core/engine.js';
 import { ALL_CHAINS, SHOWCASE, SOON, TESTNETS, MAINNET_IDS, normalizeToken, LIVE_CHAINS, NONEVM } from '../src/core/chains.js';
 import fs from 'node:fs';
 const PRICE = { 500: 3000n, 3000: 3100n, 10000: 2900n };            // USDC per ETH by fee tier on the fake network
@@ -170,6 +170,12 @@ test('rails: allowed pays for real, line counts, receipt carries the tx hash', a
   const r3 = await pay(E, id, { amount: 19 });                          // 34 + 19 > 50
   assert.equal(r3.code, 'LINE_REACHED'); assert.match(r3.message, /34 \+ 19 = 53 would cross the line at 50/);
   assert.equal(net.sent.length, 2);
+  // ERC-8021: an agent payment carries the 'tide' attribution suffix after the transfer arguments; the transfer still decodes
+  const tx0 = net.sent[0].tx; assert.ok(tx0.data.endsWith(ERC8021_SUFFIX), 'agent payment is tagged');
+  assert.equal(ERC8021_SUFFIX, '7469646504' + '00' + '8021'.repeat(8));
+  const dec = decodeFunctionData({ abi: erc20Abi, data: tx0.data }); assert.equal(dec.functionName, 'transfer'); assert.equal(dec.args[1], 15000000n);
+  const q = await E.transferQuote({ chain: 'base-sepolia', asset: 'USDC', to: PEER, amount: 1 });
+  assert.ok(q && q.id, JSON.stringify(q)); const ex = await E.transferExecute(q.id); assert.ok(ex.ok, JSON.stringify(ex)); const own = net.sent.at(-1).tx; assert.ok(!own.data.endsWith(ERC8021_SUFFIX), 'an owner send is not tagged');
 });
 
 test('rails: lighthouse waits, approve sends once, timeout sends nothing', async () => {
@@ -480,7 +486,7 @@ test('chains registry: unique chain ids, two RPCs per live network, official USD
   const csp = ((man.content_security_policy.extension_pages.match(/connect-src ([^;]*)/) || [])[1] || '').trim().split(/\s+/).sort();
   const allowed = [...rpcHosts, 'https://coins.llama.fi'].sort();
   assert.deepEqual(csp, allowed, 'CSP connect-src = RPC hosts + coins.llama.fi');
-  assert.deepEqual(man.host_permissions.map(x => x.replace(/\/\*$/, '')).sort(), allowed, 'host_permissions = RPC hosts + coins.llama.fi');
+  assert.deepEqual(man.host_permissions, [], 'no host_permissions: the install dialog lists no sites; RPCs answer CORS (v0.2.7)');
 });
 
 test('mainnets: Tempo cannot sign; a 0x address is refused on Bitcoin; swaps on Solana say soon; checksum is enforced; agents get no mainnet by default and none without official USDC', async () => {
@@ -763,6 +769,7 @@ test('sites: tide_swap goes through the rails; tide_status follows the owner for
   assert.equal(i.agent.canSwap, true); assert.deepEqual(i.agent.swapTokens['base-sepolia'].sort(), ['ETH', 'USDC']); assert.equal(i.agent.swapSlippageBps, 50);
   const ok = await E.siteSwap(SITE, { chain: 'base-sepolia', from: 'USDC', to: 'ETH', amount: 3, source: 'pool', what: 'gas' });
   assert.equal(ok.verdict, 'allowed'); assert.equal(ok.receipt.kind, 'swap');
+  { const rt = net.sent.filter(x => x.tx.to && x.tx.to.toLowerCase() === DEX['base-sepolia'].router.toLowerCase()).at(-1); assert.ok(rt && rt.tx.data.endsWith(ERC8021_SUFFIX), 'agent swap is tagged (ERC-8021)'); }
   assert.equal((await E.siteSwap(SITE, { chain: 'base-sepolia', from: 'USDC', to: 'ETH', amount: 3 })).code, 'NO_SOURCE');
   // proof run 2026-12-09: slippageBps from window.tide reaches the rails (it was dropped before, so SLIPPAGE_LIMIT never fired for a site)
   { const sl = await E.siteSwap(SITE, { chain: 'base-sepolia', from: 'USDC', to: 'ETH', amount: 3, source: 'pool', what: 'gas', slippageBps: 300 }); assert.equal(sl.code, 'SLIPPAGE_LIMIT', JSON.stringify(sl)); }
@@ -1485,4 +1492,48 @@ test('v0.2.2 connect sheet: a mainnet agent needs the explicit real-funds confir
   const c2 = await T.E.siteConnect(OTHER, {}); await T.E.allowSite(OTHER); const c3 = await T.E.siteConnect(OTHER, { name: 'b2' });
   const t = await T.E.approveConnect((c3.requestId || c2.requestId), { create: { dailyLine: 5, chains: ['sepolia'] } }); assert.ok(t.ok, 'a test network needs no confirmation');
   const nb = await T.E.siteConnect('https://third.example', {}); assert.equal(nb.code, 'SITE_NOT_ALLOWED');
+});
+
+// ---------- x402: an agent pays an API that answered 402 ----------
+const X_USDC = '0x036CbD53842c5426634e7929541eC2318f3dCF7e', X_PAYEE = '0x' + '7e'.repeat(20), X_URL = 'https://api.weather.example/v1/today';
+const xOffer = (o = {}) => ({ scheme: 'exact', network: 'eip155:84532', amount: '10000', asset: X_USDC, payTo: X_PAYEE, maxTimeoutSeconds: 60, extra: { name: 'USDC', version: '2' }, ...o });
+const xHeader = (offers, res = { url: X_URL, description: 'Weather today' }) => Buffer.from(JSON.stringify({ x402Version: 2, resource: res, accepts: offers })).toString('base64');
+const x402 = (E, p) => E.siteX402(SITE, { url: X_URL, header: xHeader([xOffer()]), ...p });
+const decodePay = v => JSON.parse(Buffer.from(v, 'base64').toString('utf8'));
+
+test('x402: off by default; a new API waits for the owner; "Always allow this API" signs once and lets the next call through', async () => {
+  const { recoverTypedDataAddress } = await import('viem');
+  const { E, net, agentId } = await connected();
+  assert.equal((await x402(E)).code, 'X402_OFF');
+  assert.ok((await E.updateAgent(agentId, { canX402: true })).ok);
+  const w = await x402(E); assert.equal(w.verdict, 'needs_approval'); assert.match(w.message, /new API \(api\.weather\.example\)/);
+  assert.ok((await E.approve(w.approvalId, { allowApi: true })).ok);
+  const st = await E.siteStatus(SITE, { approvalId: w.approvalId }); assert.equal(st.status, 'approved');
+  const pay = st.receipt.payment; assert.equal(pay.header, 'PAYMENT-SIGNATURE');
+  const pl = decodePay(pay.value); assert.equal(pl.x402Version, 2); assert.deepEqual(pl.accepted, xOffer()); assert.equal(pl.resource.url, X_URL);
+  const au = pl.payload.authorization; assert.equal(au.from, ADDR0); assert.equal(au.to.toLowerCase(), X_PAYEE); assert.equal(au.value, '10000');
+  assert.ok(Number(au.validBefore) - Number(au.validAfter) <= 360, 'valid for minutes, not hours'); assert.match(au.nonce, /^0x[0-9a-f]{64}$/);
+  // a facilitator checks: the signature recovers to authorization.from under the USDC domain on this chain
+  const signer = await recoverTypedDataAddress({ domain: { name: 'USDC', version: '2', chainId: 84532, verifyingContract: X_USDC }, types: { TransferWithAuthorization: [{ name: 'from', type: 'address' }, { name: 'to', type: 'address' }, { name: 'value', type: 'uint256' }, { name: 'validAfter', type: 'uint256' }, { name: 'validBefore', type: 'uint256' }, { name: 'nonce', type: 'bytes32' }] },
+    primaryType: 'TransferWithAuthorization', message: { ...au, value: BigInt(au.value), validAfter: BigInt(au.validAfter), validBefore: BigInt(au.validBefore) }, signature: pl.payload.signature });
+  assert.equal(signer, ADDR0);
+  assert.deepEqual((await E.siteInfo(SITE)).agent.x402Apis, ['api.weather.example']);
+  const a2 = await x402(E); assert.equal(a2.verdict, 'allowed'); assert.equal(a2.payment.header, 'PAYMENT-SIGNATURE');
+  assert.equal(net.sent.length, 0, 'the wallet broadcasts nothing: the API facilitator settles');
+  assert.ok(Math.abs((await E.listAgents()).find(x => x.id === agentId).spentToday - 0.02) < 1e-9, 'both calls count on the daily line');
+});
+
+test('x402: the rails and the offer checks refuse; v1 bodies work with X-PAYMENT', async () => {
+  const { E, agentId } = await connected({ approveAbove: 1, dailyLine: 2 });
+  await E.updateAgent(agentId, { canX402: true, x402Apis: ['api.weather.example'] });
+  assert.equal((await x402(E, { header: xHeader([xOffer({ amount: '3000000' })]) })).code, 'LINE_REACHED');
+  assert.equal((await x402(E, { header: xHeader([xOffer({ amount: '1500000' })]) })).verdict, 'needs_approval', 'above "ask me above"');
+  for (const bad of [{ asset: '0x' + '11'.repeat(20) }, { network: 'eip155:8453' }, { scheme: 'upto' }, { extra: { name: 'USDC', version: '2', assetTransferMethod: 'permit2' } }, { extra: { name: 'USDC', version: '2', splits: [] } }, { extra: {} }])
+    assert.equal((await x402(E, { header: xHeader([xOffer(bad)]) })).code, 'NO_OFFER', JSON.stringify(bad));
+  const ok = await x402(E, { header: xHeader([xOffer({ asset: '0x' + '11'.repeat(20) }), xOffer({ amount: '5000' })]) }); assert.equal(ok.verdict, 'allowed', 'the payable offer is picked');
+  assert.equal((await x402(E, { header: xHeader([xOffer()], { url: 'https://evil.example/x' }) })).code, 'BAD_ARG', 'request for another site');
+  assert.equal((await x402(E, { header: 'not base64 json' })).code, 'BAD_ARG');
+  const v1 = await E.siteX402(SITE, { url: X_URL, body: { x402Version: 1, accepts: [{ scheme: 'exact', network: 'base-sepolia', maxAmountRequired: '10000', resource: X_URL, description: 'w', payTo: X_PAYEE, asset: X_USDC, maxTimeoutSeconds: 60, extra: { name: 'USDC', version: '2' } }] } });
+  assert.equal(v1.verdict, 'allowed'); assert.equal(v1.payment.header, 'X-PAYMENT'); const p1 = decodePay(v1.payment.value); assert.equal(p1.x402Version, 1); assert.equal(p1.network, 'base-sepolia');
+  assert.ok((await E.pauseAgent(agentId)).ok); assert.equal((await x402(E)).code, 'PAUSED');
 });

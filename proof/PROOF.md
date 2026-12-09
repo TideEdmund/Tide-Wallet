@@ -127,6 +127,20 @@ Temporary access cannot be waited for in a live run, so the wallet engine runs w
 
 Raw data: [time.json](time.json). Script: `extension/tools/proof-time.mjs`.
 
+## API payments (x402), through the extension on Base Sepolia
+
+An agent page calls a paid API that answers **402 Payment Required** (x402 v2). The agent asks the wallet (`tide_x402`); the wallet runs the rails and signs a USDC authorization; the API hands it to the public x402 test facilitator, which settles it on chain. The wallet itself broadcasts nothing.
+
+- Run: 2026-12-09 17:01 UTC · Base Sepolia (eip155:84532), test USDC · 0.01 USDC per call · facilitator `https://x402.org/facilitator`
+- Payer (the agent's account): `0x21FCc7656ACe14dfD3256526B0bDd2892aC064d3` · payee (the API): `0x87E8a601Fd7Ed7fe5e3C9522F4127956d93EBDb6`
+
+| # | What happened | Owner | API answer | On chain |
+|---|---|---|---|---|
+| 1 | new API, owner clicked "Always allow this API" | asked (new API) | 200 | [tx](https://sepolia.basescan.org/tx/0x46b18d78374976447108b6f0de620f4719099ff61fd58ecdf6a73111c3029eac) |
+| 2 | allowed API, below the threshold: paid without asking | not asked | 200 | [tx](https://sepolia.basescan.org/tx/0x33e627c580aa6beb6b9c99eab00d7071c98717a5165657162bdc9eb222fdf937) |
+
+Raw data: [x402-base-sepolia.json](x402-base-sepolia.json). Script: `extension/tools/x402/e2e-x402.mjs` (dev build, test USDC); `extension/tools/x402/facilitator-check.mjs verify` checks a wallet-made payment against the facilitator without moving anything.
+
 ## Re-run it yourself
 
 - `CHAIN=ethereum node tools/proof-run.mjs --init` creates a new small wallet only for the run; fund it, then `CHAIN=ethereum node tools/proof-run.mjs` (it asks "yes" before anything is sent).

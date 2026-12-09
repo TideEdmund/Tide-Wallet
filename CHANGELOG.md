@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.2.7 — 2026-12-09
+
+- **Tide Points.** Tide Hub → Tide Points: link one account (a signed plain-text message, no transaction) and earn points for actions the server can check (linking: 100 once; a roadmap vote: 10 per poll) and for work the team rewards by hand (bug and security reports, quests). Automatic points are capped at 300 a week. 500 points open the Ripple perks without TIDE (themes, holder ring, roadmap votes), 2000 add early posts. Points unlock features only: no payouts, no conversion promised.
+- Server: `points.mjs` keeps an append-only ledger (`DATA_DIR/points.log`, one JSON line per entry); totals are summed from the lines. `points-award.mjs` adds team awards and corrections. New routes `/points/link`, `/points/me`, `/points/top` (shortened addresses only). The points token goes only to the Hub routes, never with chat messages.
+- Roadmap polls are open to Tide-tier holders and to 500+ points; the first vote in a poll earns 10 points.
+- **The chat never carries an address.** The Tide Pass chat boost now uses a tier-only token (`x-tide-tier`: tier and expiry, no address; the same string for every holder of a tier on the same UTC day). The address-bearing pass token goes only to the Hub routes; the chat server ignores it.
+- Tests: `server/chat-proxy/test-points.mjs` (12), `test-telegram.mjs` (5), more in `test-pass.mjs` (12); `extension/test/points.test.js` (2); ERC-8021 checks in `engine.test.js`.
+- **Points, phase two.** Quests in the Hub (the team marks them done with `points-award.mjs --ref <quest>`, once per address). Invite codes: an invite counts (+50, and +25 to the invited wallet) only after the invited address makes 3 transactions on Ethereum, Base, Arbitrum, OP or Polygon within 30 days; at most 10 a month. Agent payments through Tide earn 5 each, checked on chain by hash (`/points/claim`).
+- **ERC-8021 attribution.** Agent payments (USDC transfer) and agent swaps (router call) carry the `tide` attribution suffix at the end of the calldata, so anyone can see on chain that a payment went through the rails. Owner sends and swaps carry nothing.
+- **API payments (x402).** An agent that gets 402 Payment Required from an API asks the wallet (`tide_x402`); the wallet runs the rails (new switch *API payments*, off by default; a new API waits for the owner with *Always allow this API*; per payment and lines as usual) and signs an EIP-3009 USDC authorization for exactly that amount to that payee, valid at most 5 minutes. x402 v2 (`PAYMENT-REQUIRED` / `PAYMENT-SIGNATURE`) and v1 (`X-PAYMENT`). SDK `tide.fetch(url)`, bridge `POST /v1/x402` and `fetchPaid`, MCP `tide_fetch_paid`. Proven through the extension on Base Sepolia with the public x402 facilitator: [proof/x402-base-sepolia.json](proof/x402-base-sepolia.json).
+- **Phone alerts (Telegram).** Menu → Phone alerts: when an agent asks above the line, the phone shows it and can Decline the request or Stop all agents. The phone can never approve. Server: `telegram.mjs`, routes `/tg/*`, `TELEGRAM_BOT_TOKEN` / `TELEGRAM_BOT_NAME`.
+- **Votes by snapshot.** A Tide Pass vote counts only if the address held the Tide tier at the poll's snapshot block (`snapshotBlock` in the feed, or fixed at the first vote and kept). `PASS_RPC` takes a list: Robinhood Chain with a dRPC fallback.
+- **Research: rails on chain with EIP-7702** (`research/rails-7702/`, test networks only, not audited): a delegate contract that enforces an agent's per-payment limit, daily line, allow-list, pause, Stop all and Kill, so a refused payment is a reverted transaction. 8 tests in a local Prague EVM; a Base Sepolia script.
+- **No site access at install.** The manifest has no `host_permissions` any more, so Chrome's install dialog no longer lists dozens of node addresses under "Read and change data on several sites". Every RPC node, the Bitcoin / Solana / Tron / Stellar nodes, DefiLlama and the chat server answer the wallet's requests through standard CORS (checked for each host from the extension origin), so no permission is needed.
+- Where the wallet may connect is still fixed by CSP `connect-src`, and the build still refuses any host outside `chains.js`. A release build now also fails if it asks for any host permission.
+- Optional permissions are unchanged: an agent site gets access only when you connect it.
+- Checked in Chromium on the release build with no host permissions: balances on all 17 EVM networks and on Bitcoin, Solana and Tron, prices, and a swap quote.
+- Source: tag `v0.2.7`. Package `tide-wallet-0.2.7.zip`, SHA-256 `e285a2d643eab066fe53c8a70b1c996270045d11559d228d2869ed364efd190a`.
+
 ## 0.2.6 — 2026-12-09
 
 - **Add or import a wallet** after the first one: account menu → *Add or import a wallet*. Create the next account of your phrase, import another recovery phrase (12 or 24 words, with all its networks), import a private key (EVM networks only) or watch an address (no key: balances and history only).

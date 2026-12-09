@@ -28,7 +28,8 @@ import { mnemonicToSeedSync } from '@scure/bip39';
 import { makeAdapters, keysFor, addressFor, checkAddress as nxCheck, guessFamily as addrFamily } from './nonevm/adapters.js';
 import { PATHS as NX_PATHS } from './nonevm/derive.js';
 import { toUnits, fromUnits } from './nonevm/bytes.js';
-import { PASS_CHAIN, PASS_TOKEN, PASS_SYMBOL, PASS_CACHE_MS, TIERS, THEMES, BASE_PERKS, perksOf, tierOf, proofMessage } from './pass.js';
+import { parseRequired, payable, authorizationFor, paymentHeader, hostOf, cleanApis } from './x402.js';
+import { PASS_CHAIN, PASS_TOKEN, PASS_SYMBOL, PASS_CACHE_MS, TIERS, THEMES, BASE_PERKS, perksOf, tierOf, proofMessage, POINT_LEVELS, perksFor, pointsMessage } from './pass.js';
 import { snapOf, cleanSnap, diffSnap, mergeSnap, ownTouch, OWN_WINDOW_MS, SNAP_ACCOUNTS_MAX } from './incoming.js';
 import { TRADE_DEFAULTS, TRADE_FIELDS, TRADE_TEMPLATES, cleanTradeFields, pairAllowed, refuseWithoutRef, deviationPct, drawdownOf, cleanPlan, cleanOrder, planText, orderText, orderHit, nextAfter, everyText,
   ORDER_RETRY, APPROVE_TTL, FAILS_TO_PAUSE, HISTORY_MAX, fifoPnl, r2 as tr2 } from './trading.js';
@@ -52,10 +53,14 @@ const NO_DEX_MSG = 'Quote unavailable · no swaps on this network yet.';
 const APPROVE_GAS = 60000n, SWAP_GAS = 220000n;                            // typical gas: router approval and swap (estimate before simulation)          // SwapRouter02: keep the output at the router (for unwrapWETH9)
 
 const K = { vault: 'tm.vault', accounts: 'tm.accounts', active: 'tm.active', agents: 'tm.agents', approvals: 'tm.approvals', receipts: 'tm.receipts', activity: 'tm.activity', autolock: 'tm.autolock', connects: 'tm.connects',
-  favorites: 'tm.favorites', lastSwap: 'tm.lastSwap', recent: 'tm.swapRecent', contacts: 'tm.contacts', backup: 'tm.backup', sites: 'tm.sites', fails: 'tm.pwFails', prices: 'tm.priceHist', llama: 'tm.llamaPrices', plans: 'tm.plans', orders: 'tm.orders', leaseMark: 'tm.leaseMark', snaps: 'tm.balSnaps', inflight: 'tm.inflight', pass: 'tm.pass', passToken: 'tm.passToken', keyring: 'tm.keyring' };
+  favorites: 'tm.favorites', lastSwap: 'tm.lastSwap', recent: 'tm.swapRecent', contacts: 'tm.contacts', backup: 'tm.backup', sites: 'tm.sites', fails: 'tm.pwFails', prices: 'tm.priceHist', llama: 'tm.llamaPrices', plans: 'tm.plans', orders: 'tm.orders', leaseMark: 'tm.leaseMark', snaps: 'tm.balSnaps', inflight: 'tm.inflight', pass: 'tm.pass', passToken: 'tm.passToken', keyring: 'tm.keyring', ptsLevel: 'tm.ptsLevel' };
 const ALIAS = { autolock: 'autolockMin', backup: 'backedUp', prices: 'priceHist', llama: 'llamaLast' };             // storage key -> field of S
 // wrong password: after FAILS_FREE errors in a row, a 30 s pause, then twice as long each time, at most 15 min.
 // The counter (not the password) lives in storage.local, so restarting the service worker or the panel does not reset it.
+// ERC-8021 transaction attribution, schema 0: ASCII codes 'tide', their length (1 byte), schema id 0x00, then the 16-byte ERC-8021 marker.
+// Appended to the calldata of AGENT payments (USDC transfer) and agent swaps (router call) only: contracts ignore trailing calldata,
+// and anyone can see on chain that the payment went through Tide's rails. Owner sends and swaps, and native-coin transfers, carry nothing.
+export const ERC8021_SUFFIX = '74696465' + '04' + '00' + '80218021802180218021802180218021';
 export const FAILS_FREE = 5;
 // Tide Pass cache in storage.local: last read of the chain (no keys, no addresses besides the holding account's own public address)
 function cleanPassCache(x) {
@@ -412,10 +417,11 @@ export function createEngine(opts = {}) {
       plans: Array.isArray(o[K.plans]) ? o[K.plans].filter(x => x && typeof x === 'object' && x.id && x.agentId) : [], orders: Array.isArray(o[K.orders]) ? o[K.orders].filter(x => x && typeof x === 'object' && x.id && x.agentId) : [],
       inflight: (Array.isArray(o[K.inflight]) ? o[K.inflight] : []).filter(r => r && typeof r === 'object' && typeof r.key === 'string' && typeof r.chain === 'string' && /^0x[0-9a-f]{64}$/i.test(String(r.hash)) && /^0x[0-9a-f]+$/i.test(String(r.raw)) && Number.isSafeInteger(r.nonce) && ADDR_RE.test(String(r.from))).slice(-50),
       snaps: (o[K.snaps] && typeof o[K.snaps] === 'object' ? Object.fromEntries(Object.entries(o[K.snaps]).map(([k, x]) => [k, cleanSnap(x)]).filter(e => e[1])) : {}),
-      keyring: o[K.keyring] && typeof o[K.keyring] === 'object' ? o[K.keyring] : null, pass: cleanPassCache(o[K.pass]), passToken: typeof o[K.passToken] === 'string' && /^0x[0-9a-fA-F]{40}$/.test(o[K.passToken]) ? o[K.passToken] : null,
+      keyring: o[K.keyring] && typeof o[K.keyring] === 'object' ? o[K.keyring] : null, ptsLevel: Number.isInteger(o[K.ptsLevel]) && o[K.ptsLevel] >= 0 && o[K.ptsLevel] <= POINT_LEVELS.length ? o[K.ptsLevel] : 0, pass: cleanPassCache(o[K.pass]), passToken: typeof o[K.passToken] === 'string' && /^0x[0-9a-fA-F]{40}$/.test(o[K.passToken]) ? o[K.passToken] : null,
       fails: o[K.fails] && Number.isFinite(o[K.fails].n) && o[K.fails].n > 0 ? { n: o[K.fails].n, until: Number(o[K.fails].until) || 0 } : { n: 0, until: 0 } };
     S.agents.forEach(a => {
       if (!a.origins) a.origins = []; if (a.canSwap == null) a.canSwap = false; if (!Array.isArray(a.swapTokens)) a.swapTokens = [];
+      if (a.canX402 == null) a.canX402 = false; if (!Array.isArray(a.x402Apis)) a.x402Apis = [];   // x402: API payments, off by default
       for (const k of ['perTxLimit', 'weekLine', 'monthLine', 'hours', 'accessUntil', 'timelockSec', 'pausedBy']) if (a[k] === undefined) a[k] = null;
       if (!(a.spentWeek >= 0)) a.spentWeek = 0; if (!(a.spentMonth >= 0)) a.spentMonth = 0;
       if (!a.refused || typeof a.refused !== 'object') a.refused = {};
@@ -616,7 +622,8 @@ export function createEngine(opts = {}) {
   function wallet(id) { return S.accounts.find(w => w.id === id) || null; }
   // ---------- Tide Pass (pass.js): tier from the TIDE share of supply across this wallet's own accounts on Robinhood Chain ----------
   const passTokenOf = () => (opts.passToken !== undefined ? opts.passToken : PASS_TOKEN) || S.passToken || null;
-  function perks() { const t = passTokenOf(); return perksOf(S.pass && t && S.pass.token === t ? S.pass.tier : null); }
+  // perks: the TIDE tier (read on chain) and the Tide Points level (from our server, bg.js) together, the better of each
+  function perks() { const t = passTokenOf(); return perksFor(S.pass && t && S.pass.token === t ? S.pass.tier : null, S.ptsLevel); }
   function sessionMaxMs() { return Math.max(SESSION_MAX_MS, perks().sessionHours * 3600000); }
   async function readPass(token) {
     const c = chainById(PASS_CHAIN); if (!c) throw new Error('no chain');
@@ -761,8 +768,9 @@ export function createEngine(opts = {}) {
   function txFor(t, to, value) {
     return t.native ? { to, value, data: undefined } : { to: t.address, value: 0n, data: encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [to, value] }) };
   }
-  async function quoteTx(c, t, from, to, raw) {
+  async function quoteTx(c, t, from, to, raw, suffix) {
     const pc = rpcFor(c), tx = txFor(t, to, raw);
+    if (suffix && tx.data) tx.data = tx.data + suffix;                    // agent payments: the ERC-8021 tag, before the gas estimate
     const [fees, bal, nat, l1] = await Promise.all([feesOf(pc, c), balanceOf(pc, c, t, from), t.native ? null : pc.getBalance({ address: from }), l1FeeOf(pc, c, tx.data)]);
     // on insufficient funds the node rejects estimateGas; this is not a network failure: use typical gas, and the quote will honestly say "not enough"
     let gas;
@@ -1316,18 +1324,41 @@ export function createEngine(opts = {}) {
     async getPass(o) {
       await ready; const token = passTokenOf();
       const base = { ok: true, chain: PASS_CHAIN, symbol: PASS_SYMBOL, tiers: TIERS.map(t => ({ id: t.id, name: t.name, minPct: t.minPct, perks: { ...t.perks } })), base: { ...BASE_PERKS }, themes: { ...THEMES } };
-      if (!token) return { ...base, status: 'soon', token: null, tier: null, perks: perksOf(null) };
+      const pts = { level: S.ptsLevel, levels: POINT_LEVELS.map(x => ({ level: x.level, min: x.min, name: x.name, perks: { ...x.perks } })) };
+      base.points = pts;
+      if (!token) return { ...base, status: 'soon', token: null, tier: null, perks: perksFor(null, S.ptsLevel) };
       const cached = S.pass && S.pass.token === token ? S.pass : null;
       if (!cached || o && o.refresh === true || now() - cached.at > PASS_CACHE_MS) {
         try { S.pass = await readPass(token); await save('pass'); emit('pass', { tier: S.pass.tier }); }
-        catch (e) { if (!cached) return { ...base, status: 'error', token, tier: null, perks: perksOf(null), message: 'Could not read Robinhood Chain. Try again later.' }; }
+        catch (e) { if (!cached) return { ...base, status: 'error', token, tier: null, perks: perksFor(null, S.ptsLevel), message: 'Could not read Robinhood Chain. Try again later.' }; }
       }
       const p = S.pass, idx = TIERS.findIndex(x => x.id === p.tier), nx = TIERS[idx + 1] || null;
       return { ...base, status: 'ok', token, tier: p.tier, pct: p.pct, balance: p.balance, supply: p.supply, at: p.at, stale: now() - p.at > PASS_CACHE_MS,
-        next: nx ? nx.id : null, toNextPct: nx ? Math.max(0, Number((nx.minPct - p.pct).toFixed(6))) : null, perks: perksOf(p.tier), linkable: !!p.top && !!p.tier };
+        next: nx ? nx.id : null, toNextPct: nx ? Math.max(0, Number((nx.minPct - p.pct).toFixed(6))) : null, perks: perksFor(p.tier, S.ptsLevel), linkable: !!p.top && !!p.tier };
     },
     // bg.js only (not a panel method): the token address announced by our server feed, used while PASS_TOKEN in pass.js is still null
     async _setPassToken(a) { await ready; if ((opts.passToken !== undefined ? opts.passToken : PASS_TOKEN) || !isAddress(String(a))) return { ok: false }; const t = getAddress(String(a)); if (S.passToken !== t) { S.passToken = t; S.pass = null; await save('passToken', 'pass'); } return { ok: true }; },
+    // bg.js only: agent payments and swaps sent FROM this one address (the linked Tide Points address), settled, with a hash, newer than sinceMs.
+    // Hashes of other accounts never leave the device. Each { chain, hash }.
+    async pointsClaims(address, sinceMs) {
+      const l = await needUnlocked(); if (l) return l;
+      const k = String(address || '').toLowerCase(), ws = new Set(S.accounts.filter(w => String(w.address).toLowerCase() === k).map(w => w.id));
+      if (!ws.size) return [];
+      return S.receipts.filter(r => r && r.hash && r.agentId && r.status !== 'unknown' && r.ts > (sinceMs || 0) && ws.has((agent(r.agentId) || {}).walletId))
+        .slice(0, 50).map(r => ({ chain: r.chain, hash: r.hash }));
+    },
+    // bg.js only (not a panel method): the Tide Points level our server reported for the linked address (0 = none / unlinked)
+    async _setPointsLevel(n) { await ready; const v = Number.isInteger(n) && n >= 0 && n <= POINT_LEVELS.length ? n : 0; if (S.ptsLevel !== v) { S.ptsLevel = v; await save('ptsLevel'); emit('pass', { points: v }); } return { ok: true, level: v }; },
+    // Opt-in: sign the Tide Points message with one account (the current one by default) to link it to our server. No transaction.
+    // bg.js only. Watch-only accounts cannot sign.
+    async pointsProof(walletId) {
+      const e = await needUnlocked(); if (e) return e;
+      const w = wallet(walletId || S.active); if (!w) return err('BAD_ARG', 'Unknown account.');
+      let acc; try { acc = await signerOf(w); } catch (x) { return err('BAD_VAULT', x.message); } if (!acc) return watchErr(w);
+      const ts = now(), nonce = toHex(crypto.getRandomValues(new Uint8Array(12))).slice(2);
+      const message = pointsMessage(acc.address, ts, nonce);
+      return { ok: true, address: acc.address, name: w.name, message, signature: await acc.signMessage({ message }) };
+    },
     // Opt-in: sign a plain-text message with the account that holds the most TIDE, to link the pass to the chat server.
     // Returns { address, message, signature }. No transaction, nothing on chain. Needs the unlocked wallet.
     async passProof() {
@@ -1485,7 +1516,7 @@ export function createEngine(opts = {}) {
       if (srcOf(wallet(walletId)).t === 'watch') return err('WATCH_ONLY', 'An agent needs an account this wallet can sign for. ' + wallet(walletId).name + ' is watch-only: pick another account.');
       const swapTokens = p.swapTokens == null ? [] : cleanSwapTokens(p.swapTokens); if (!swapTokens) return err('BAD_ARG', 'Swap tokens: up to ' + SWAP_TOKENS_MAX + ' symbols from the test networks.');
       const a = { id: uid('ag'), name, walletId, dailyLine: line, spentToday: 0, day: day(now()), approveAbove: apv, requireSource: true, chains, allowlist: allow, paused: false, killed: false, createdAt: now(), origins: [],
-        canSwap: p.canSwap != null ? !!p.canSwap : T ? T.canSwap : false, swapTokens, perTxLimit: T ? T.perTxLimit : null, weekLine: null, monthLine: null, hours: null, accessUntil: null, accessFor: 'forever', timelockSec: null, pausedBy: null, spentWeek: 0, spentMonth: 0, week: weekOf(now()), month: monthOf(now()), refused: {},
+        canSwap: p.canSwap != null ? !!p.canSwap : T ? T.canSwap : false, swapTokens, canX402: !!p.canX402, x402Apis: cleanApis(p.x402Apis) || [], perTxLimit: T ? T.perTxLimit : null, weekLine: null, monthLine: null, hours: null, accessUntil: null, accessFor: 'forever', timelockSec: null, pausedBy: null, spentWeek: 0, spentMonth: 0, week: weekOf(now()), month: monthOf(now()), refused: {},
         ...JSON.parse(JSON.stringify(T ? TRADE_TEMPLATES[p.template] : TRADE_DEFAULTS)), tradeToday: 0, lastTradeAt: null };
       const bad = applyRailFields(a, { ...p, template: undefined }); if (bad) return bad;   // the template is the base, explicit fields go on top
       S.agents.push(a); await save('agents'); emit('agent', { id: a.id, event: 'created' });
@@ -1578,7 +1609,7 @@ export function createEngine(opts = {}) {
       return swapFor(a, act, null);
     },
     async listApprovals() { const l = await needUnlocked(); if (l) return l; await tick(); return JSON.parse(JSON.stringify(S.approvals)); },
-    async approve(id) {
+    async approve(id, opts) {
       const l = await needUnlocked(); if (l) return l; await tick();
       const ap = S.approvals.find(x => x.id === id); if (!ap) return err('BAD_ARG', 'Unknown request.');
       if (ap.status !== 'pending') return err('NOT_PENDING', ap.status === 'expired' ? 'Time-lock ran out. Not sent.' : ap.status === 'unknown' ? (ap.note || UNKNOWN_NOTE) : 'This request is already ' + ap.status + '.');
@@ -1596,7 +1627,8 @@ export function createEngine(opts = {}) {
         ap.status = 'sending'; ap.sendingAt = now(); inflight.add(ap.id); await save('approvals');
         emit('txstep', { approvalId: ap.id, agentId: a.id, chain: ap.action.chain, step: 'approved' });
         let r;
-        try { r = ap.action.type === 'swap' ? await agentSwapSend(a, ap.action, ap.id, null) : await pay(a, ap.action, ap.id); } catch (e) { const k = classifyRpcError(e, 'sent'); r = err(k.code, k.message); }
+        if (ap.action.type === 'x402' && opts && opts.allowApi === true && ap.action.api && !(a.x402Apis || []).includes(ap.action.api)) { const was = railSnap(a); a.x402Apis = [...(a.x402Apis || []), ap.action.api].slice(-30); await save('agents'); await logRailChange(a, was); }
+        try { r = ap.action.type === 'swap' ? await agentSwapSend(a, ap.action, ap.id, null) : ap.action.type === 'x402' ? await x402Sign(a, ap.action, ap.id) : await pay(a, ap.action, ap.id); } catch (e) { const k = classifyRpcError(e, 'sent'); r = err(k.code, k.message); }
         inflight.delete(ap.id);
         // UNCERTAIN: request "unknown" (not "cancelled": money may have left); PENDING_UNKNOWN: nothing signed, the request keeps waiting
         ap.status = r.ok ? 'approved' : r.code === 'UNCERTAIN' ? 'unknown' : r.code === 'PENDING_UNKNOWN' ? 'pending' : 'cancelled';
@@ -1676,6 +1708,16 @@ export function createEngine(opts = {}) {
       const ap = S.approvals.find(x => x.id === (p && p.approvalId) && x.agentId === a.id); if (!ap) return err('BAD_ARG', 'Unknown request.');
       const rc = S.receipts.find(r => r.approvalId === ap.id);
       return { ok: true, status: ap.status, expiresAt: ap.expiresAt, receipt: rc ? { ...rc } : null, ...(ap.status === 'unknown' ? { message: ap.note || UNKNOWN_NOTE } : {}) };
+    },
+    // tide_x402: the site's agent got 402 Payment Required from an API. It passes the PAYMENT-REQUIRED header (v2) or the 402 body (v1)
+    // and the URL. The wallet runs the rails; when they allow (or the owner approves), it signs an EIP-3009 authorization for exactly that
+    // amount to that payee, valid at most 5 minutes, and returns the header to retry with. Nothing is broadcast by the wallet.
+    async siteX402(origin, p) {
+      await ready; const o = okOrigin(origin); if (!o) return err('BAD_ORIGIN', 'Only https sites and localhost can connect.');
+      if (!rate(o)) return err('RATE_LIMIT', 'Too many requests. Wait a minute.');
+      const a = agentByOrigin(o); if (!a) return err('NOT_CONNECTED', 'This site is not connected to Tide Wallet. Call tide_connect first.');
+      const l = await needUnlockedQuiet(); if (l) return l;
+      return x402For(a, p || {}, o);
     },
     async siteDisconnect(origin) {
       await ready; const o = okOrigin(origin); if (!o) return err('BAD_ORIGIN', 'Only https sites and localhost can connect.');
@@ -1847,7 +1889,7 @@ export function createEngine(opts = {}) {
   function publicView(a) {
     return { name: a.name, dailyLine: a.dailyLine, spentToday: a.spentToday, remaining: Math.max(0, Math.round((a.dailyLine - a.spentToday) * 1e6) / 1e6), approveAbove: a.approveAbove,
       chains: a.chains.slice(), requireSource: a.requireSource, paused: a.paused, asset: 'USDC', allowlist: a.allowlist.map(x => ({ chain: x.chain, address: x.address, label: x.label })),
-      canSwap: !!a.canSwap, swapTokens: Object.fromEntries(a.chains.map(id => [id, swapSet(a, chainById(id)).filter(sym => tokenOf(id, sym))])), swapSlippageBps: Math.min(AGENT_SLIP_BPS, a.maxSlippageBps || AGENT_SLIP_BPS),
+      canX402: !!a.canX402, x402Apis: (a.x402Apis || []).slice(), canSwap: !!a.canSwap, swapTokens: Object.fromEntries(a.chains.map(id => [id, swapSet(a, chainById(id)).filter(sym => tokenOf(id, sym))])), swapSlippageBps: Math.min(AGENT_SLIP_BPS, a.maxSlippageBps || AGENT_SLIP_BPS),
       trading: { maxSlippageBps: a.maxSlippageBps, positionLimitPct: a.positionLimitPct, tradeDailyUsd: a.tradeDailyUsd, tradedToday: a.tradeToday || 0, cooldownSec: a.cooldownSec, lastTradeAt: a.lastTradeAt || null,
         pairs: (a.pairs || []).slice(), drawdownPct: a.drawdownPct, deviationPct: a.deviationPct, noRefPrice: a.noRefPrice, orderAutoUsd: a.orderAutoUsd, drawdownStopped: a.paused && a.pausedBy === 'drawdown' },
       perTxLimit: a.perTxLimit, weekLine: a.weekLine, spentWeek: a.spentWeek || 0, monthLine: a.monthLine, spentMonth: a.spentMonth || 0,
@@ -2138,7 +2180,7 @@ export function createEngine(opts = {}) {
           if (ar.status !== 'success') return err('FAILED', 'The approval failed on the network. Nothing was swapped.');
         }
       }
-      const data = swapCall(d, Q.tin, Q.tout, Q.feeTier, acc.address, Q.raw, Q.minOut, Q.toNative, Math.floor(now() / 1000) + 600);
+      const data = swapCall(d, Q.tin, Q.tout, Q.feeTier, acc.address, Q.raw, Q.minOut, Q.toNative, Math.floor(now() / 1000) + 600) + (kind === 'agent' ? ERC8021_SUFFIX : '');
       const value = Q.fromNative ? Q.raw : 0n;
       let gas;                                                            // simulation before signing: the price moved beyond tolerance -> nothing is signed
       try { gas = await pc.estimateGas({ account: acc.address, to: d.router, value, data }); }
@@ -2712,12 +2754,14 @@ export function createEngine(opts = {}) {
     if (p.chains) { const ch = p.chains.filter(c => agentChainOk(chainById(c))); if (!ch.length) return err('BAD_ARG', 'Pick at least one network.'); a.chains = ch; }
     if (p.swapTokens != null) { const l = cleanSwapTokens(p.swapTokens); if (!l) return err('BAD_ARG', 'Swap tokens: up to ' + SWAP_TOKENS_MAX + ' symbols from the test networks.'); a.swapTokens = l; }
     if (p.canSwap != null) a.canSwap = !!p.canSwap;
+    if (p.canX402 != null) a.canX402 = !!p.canX402;
+    if (p.x402Apis != null) { const l = cleanApis(p.x402Apis); if (!l) return err('BAD_ARG', 'Allowed APIs: up to 30 host names, e.g. api.example.com.'); a.x402Apis = l; }
     const bad = applyRailFields(a, { ...p, template: undefined }); if (bad) { await save('agents'); return bad; }
     await save('agents'); emit('agent', { id, event: 'updated' }); return { ok: true, template: templateOf(a), accessUntil: a.accessUntil };
   }
   // agent rail snapshot and a history record of the change: "Courier: rails changed" · per-payment limit 5 → 10 USDC
   const RAIL_LABELS = { dailyLine: 'daily line', approveAbove: 'asks you above', perTxLimit: 'per-payment limit', weekLine: 'week line', monthLine: 'month line', hours: 'working hours', timelockSec: 'time to answer',
-    canSwap: 'swaps', swapTokens: 'swap coins', requireSource: 'price source', chains: 'networks', accessFor: 'access',
+    canSwap: 'swaps', swapTokens: 'swap coins', canX402: 'API payments (x402)', x402Apis: 'allowed APIs', requireSource: 'price source', chains: 'networks', accessFor: 'access',
     maxSlippageBps: 'max slippage', positionLimitPct: 'position limit', tradeDailyUsd: 'daily trade volume', cooldownSec: 'cooldown', pairs: 'pairs', drawdownPct: 'drawdown stop', deviationPct: 'price deviation guard', noRefPrice: 'no reference price', orderAutoUsd: 'orders without approval' };
   function railSnap(a) { const o = {}; for (const k of Object.keys(RAIL_LABELS)) o[k] = JSON.stringify(a[k] === undefined ? null : a[k]); return o; }
   function railVal(k, v) {
@@ -2739,6 +2783,62 @@ export function createEngine(opts = {}) {
     if (!diff.length) return;
     await pushActivity({ kind: 'agent', title: a.name + ': rails changed', detail: diff.map(k => RAIL_LABELS[k] + ' ' + railVal(k, JSON.parse(was[k])) + ' → ' + railVal(k, JSON.parse(now2[k]))).join('; ').slice(0, 300), usd: 0, status: 'done', agentId: a.id });
   }
+  // ---------- x402 (API payments) ----------
+  const usdcByChainId = a => id => { const c = CHAINS.find(x => x.chainId === id && !x.nonEvm); if (!c || a.chains.indexOf(c.id) < 0) return null; const t = agentUsdc(c); return t && t.address ? { address: t.address, decimals: t.decimals, chain: c.id } : null; };
+  // rails for an API payment: switch -> chart (network, x402 on) -> buoy (per payment, lines) -> lighthouse (a new API, or above the threshold)
+  function x402Check(a, act) {
+    const sw = switchRail(a, 'paid'); if (sw) return { v: 'refused', ...sw };
+    if (a.chains.indexOf(act.chain) < 0) return { v: 'refused', rail: 'chart', code: 'NOT_ALLOWED', message: 'Network not on the chart (' + act.chain + '). Nothing was paid.' };
+    if (!a.canX402) return { v: 'refused', rail: 'chart', code: 'X402_OFF', message: 'API payments (x402) are off for this agent. Turn them on in its card. Nothing was paid.' };
+    const vb = budgetRail(a, act.usd, 'paid'); if (vb) return { v: 'refused', ...vb };
+    if (!(a.x402Apis || []).includes(act.api)) return { v: 'needs_approval', rail: 'lighthouse', code: 'NEEDS_APPROVAL', message: 'A new API (' + act.api + '): waits for your approval.' };
+    if (act.usd > a.approveAbove + 1e-9) return { v: 'needs_approval', rail: 'lighthouse', code: 'NEEDS_APPROVAL', message: 'Above ' + a.approveAbove + ' USD: waits for your approval.' };
+    return { v: 'allowed' };
+  }
+  async function x402For(a, p, origin) {
+    rollDay(a); if (expireCheck(a)) { await save('agents', 'approvals'); emit('agent', { id: a.id, event: 'expired' }); }
+    const parsed = parseRequired({ header: p.header, body: p.body }); if (parsed.error) return err('BAD_ARG', parsed.error);
+    const url = String(p.url || parsed.resource.url || ''), api = hostOf(url); if (!api) return err('BAD_ARG', 'Give the https URL of the API that asked for payment.');
+    if (parsed.resource.url && hostOf(parsed.resource.url) !== api) return err('BAD_ARG', 'The payment request is for another site (' + hostOf(parsed.resource.url) + ').');
+    const offers = payable(parsed, usdcByChainId(a));
+    if (!offers.length) return { ok: false, verdict: 'refused', rail: 'chart', code: 'NO_OFFER', message: 'No payment option this agent can use: x402 "exact" in official USDC on one of its networks. Nothing was paid.' };
+    const o = offers[0];
+    const act = { type: 'x402', chain: o.usdc.chain, asset: 'USDC', amount: o.usd, usd: o.usd, to: getAddress(o.payTo), api, url: url.slice(0, 300), what: clean(p.what || parsed.resource.description, 60) || 'API call', source: api,
+      offer: { version: parsed.version, raw: o.raw, network: o.network, chainId: o.chainId, amount: o.amount, asset: o.asset, payTo: o.payTo, maxTimeoutSeconds: o.maxTimeoutSeconds, extra: { name: o.extra.name, version: o.extra.version } },
+      required: { resource: parsed.raw.resource || null, extensions: parsed.raw.extensions || null } };
+    const v = x402Check(a, act);
+    if (v.v === 'refused') {
+      countRefusal(a, v.rail); await save('agents');
+      await pushActivity({ kind: 'agent', title: a.name + ' was stopped', detail: 'API payment · ' + api + ' · ' + v.rail + ' · ' + v.message + (origin ? ' · from ' + origin : ''), usd: 0, status: 'refused', agentId: a.id, rail: v.rail, code: v.code });
+      emit('agent', { id: a.id, event: 'refused' }); return { ok: false, verdict: 'refused', rail: v.rail, code: v.code, message: v.message };
+    }
+    if (v.v === 'needs_approval') {
+      const ap = { id: uid('ap'), agentId: a.id, agent: a.name, origin: origin || null, action: act, createdAt: now(), expiresAt: now() + lockSecOf(a) * 1000, status: 'pending' };
+      S.approvals.unshift(ap); if (S.approvals.length > 100) S.approvals.length = 100; await save('approvals');
+      await pushActivity({ kind: 'agent', title: a.name + ' asks to pay an API', detail: act.amount + ' USDC · ' + api + ' · lighthouse', usd: 0, status: 'pending', agentId: a.id, rail: 'lighthouse', code: 'NEEDS_APPROVAL', amount: act.amount, sym: 'USDC' });
+      emit('approval', { id: ap.id, status: 'pending', kind: 'approval' });
+      return { ok: true, verdict: 'needs_approval', rail: 'lighthouse', approvalId: ap.id, expiresAt: ap.expiresAt, message: v.message };
+    }
+    return guard(async () => { const r = await x402Sign(a, act, null); return r.ok ? { ok: true, verdict: 'allowed', receiptId: r.receipt.id, receipt: r.receipt, payment: r.receipt.payment } : r; });
+  }
+  // sign the EIP-3009 authorization with the agent's account; counts on the lines right away (the facilitator settles it within minutes)
+  async function x402Sign(a, act, approvalId) {
+    const c = chainById(act.chain), w = wallet(a.walletId) || wallet(S.active), o = act.offer;
+    let acc; try { acc = await signerOf(w); } catch (e) { return err('BAD_VAULT', e.message); } if (!acc) return watchErr(w);
+    try { const bal = await rpcFor(c).readContract({ address: o.asset, abi: erc20Abi, functionName: 'balanceOf', args: [acc.address] }); if (BigInt(bal) < BigInt(o.amount)) return err('FUNDS', 'Not enough USDC. Nothing was paid.'); }
+    catch (e) { return err('RPC', 'The network did not answer. Nothing was paid.'); }
+    const nonce = toHex(crypto.getRandomValues(new Uint8Array(32)));
+    const { typed, validBefore } = authorizationFor({ ...o, extra: o.extra }, acc.address, Math.floor(now() / 1000), nonce);
+    const sig = await acc.signTypedData(typed);
+    const hd = paymentHeader(o.version, o, act.required, sig, typed);
+    addSpend(a, act.usd); await save('agents');
+    const rc = { id: uid('rc'), ts: now(), agentId: a.id, agent: a.name, kind: 'x402', chain: c.id, asset: 'USDC', amount: act.amount, usd: act.usd, to: act.to, api: act.api, url: act.url, source: act.api, approvalId: approvalId || null,
+      nonce, validBefore: validBefore * 1000, payment: { header: hd.name, value: hd.value, x402Version: o.version } };
+    S.receipts.unshift(rc); if (S.receipts.length > 500) S.receipts.length = 500; await save('receipts');
+    await pushActivity({ kind: 'agent', asset: 'USDC', title: a.name + ' paid an API ' + act.amount + ' USDC', detail: act.api + ' · signed, settles when the API takes it · ' + c.name, usd: -act.usd, status: 'done', agentId: a.id, amount: act.amount, sym: 'USDC' });
+    emit('agent', { id: a.id, event: 'spent' });
+    return { ok: true, receipt: rc };
+  }
   function railCheck(a, act) {
     const sw = switchRail(a, 'paid'); if (sw) return { v: 'refused', ...sw };
     if (a.chains.indexOf(act.chain) < 0) return { v: 'refused', rail: 'chart', code: 'NOT_ALLOWED', message: 'Network not on the chart (' + act.chain + '). Nothing was paid.' };
@@ -2756,7 +2856,7 @@ export function createEngine(opts = {}) {
     if (!t) return err('BAD_ARG', 'No official USDC on ' + c.name + '. Nothing was paid.');
     const bl = await inflightBlock(c, acc.address); if (bl) return bl;    // the previous signature from this account is not settled yet
     const raw = parseUnits(amountStr(act.amount, t.decimals), t.decimals), to = getAddress(act.to);
-    let q; try { q = await quoteTx(c, t, acc.address, to, raw); } catch (e) { return err('RPC', 'The network did not answer. Nothing was paid.'); }
+    let q; try { q = await quoteTx(c, t, acc.address, to, raw, ERC8021_SUFFIX); } catch (e) { return err('RPC', 'The network did not answer. Nothing was paid.'); }
     if (raw > q.bal) return err('FUNDS', 'Not enough USDC. Nothing was paid.');
     if ((t.native ? raw + q.feeWei : q.feeWei) > q.nat) return err('FUNDS', 'Not enough ' + coinWord(c) + ' for the network fee. Nothing was paid.');
     const st = approvalId ? stepper(approvalId, a, c) : x.stepKey ? stepper(x.stepId, a, c, x.stepKey) : null;
