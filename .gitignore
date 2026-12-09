@@ -1,0 +1,21 @@
+# dependencies and builds
+node_modules/
+extension/dist/
+extension/store/
+extension/shots-visual/
+shots-*/
+extension/release/
+
+# secrets — never commit
+.env
+.env.*
+!.env.example
+extension/test/.testnet-wallet.json
+extension/test/.mainnet-proof-wallet.json
+*.pem
+*.key
+
+# local
+.DS_Store
+Thumbs.db
+*.log
