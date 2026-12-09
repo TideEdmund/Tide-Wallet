@@ -3,7 +3,10 @@
 // Every step is checked on chain: a paid step = mined transaction(s) from the agent wallet; a refused step = its nonce did not move.
 //
 //   node build.mjs && NODE_PATH=<node_modules with playwright> node tools/proof-browser.cjs            Ethereum mainnet, REAL money (asks "yes")
-//   PROOF_DRY=1 ...   a throwaway EMPTY wallet: nothing can be sent; checks the flow (paid steps end in FUNDS). Nothing is written.
+//   PROOF_DRY=1 ...   a throwaway EMPTY wallet: nothing can be sent, no money needed. Every refusal is checked for real (the daily line
+//                     is lowered for LINE_REACHED, since nothing was spent); paid steps end in FUNDS. Output: ../proof/dry/ethereum-browser-dry.json
+//   RECORD=1 ...      with PROOF_DRY=1: a video of the wallet panel and the agent page (../proof/dry/video/). TRACE=1 adds a Playwright
+//                     trace (~80 MB, open with npx playwright show-trace). Never on a real wallet: the trace holds the phrase typed at import.
 //   HEADED=1 ...      show the browser
 // Wallet: test/.mainnet-proof-wallet.json (gitignored; create it with: CHAIN=ethereum node tools/proof-run.mjs --init). Money stays with the owner:
 // payments go only to index 1 of the same wallet; swaps turn USDC into ETH on the same agent wallet. Output: ../proof/ethereum-browser.json
@@ -40,12 +43,18 @@ const STRANGER = '0x000000000000000000000000000000000000dEaD';
   const srv = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(page); }); await new Promise(r => srv.listen(0, '127.0.0.1', r));
   const SITE = 'http://localhost:' + srv.address().port;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tide-proof-'));
-  const ctx = await chromium.launchPersistentContext(dir, { headless: !process.env.HEADED, channel: 'chromium', args: ['--disable-extensions-except=' + DIST, '--load-extension=' + DIST] });
+  const REC = DRY && process.env.RECORD === '1', DRYOUT = path.join(OUT, 'dry');
+  if (process.env.RECORD === '1' && !DRY) throw new Error('RECORD=1 works only with PROOF_DRY=1 (a trace would contain the recovery phrase)');
+  if (REC) fs.mkdirSync(path.join(DRYOUT, 'video'), { recursive: true });
+  const ctx = await chromium.launchPersistentContext(dir, { headless: !process.env.HEADED, channel: 'chromium', args: ['--disable-extensions-except=' + DIST, '--load-extension=' + DIST],
+    ...(REC ? { recordVideo: { dir: path.join(DRYOUT, 'video'), size: { width: 400, height: 860 } } } : {}) });
+  const TRACE = REC && process.env.TRACE === '1', vids = {};
+  if (TRACE) await ctx.tracing.start({ screenshots: true, snapshots: true, title: 'Tide Wallet proof, dry run' });
   const steps = []; let usdcOut = 0, gasEth = 0, fatal = null;
   try {
     let [sw] = ctx.serviceWorkers(); if (!sw) sw = await ctx.waitForEvent('serviceworker', { timeout: 20000 });
     const id = new URL(sw.url()).host;
-    const panel = await ctx.newPage(); await panel.setViewportSize({ width: 400, height: 860 });
+    const panel = await ctx.newPage(); await panel.setViewportSize({ width: 400, height: 860 }); if (REC) vids.panel = panel.video();
     await panel.goto('chrome-extension://' + id + '/sidepanel.html'); await panel.waitForSelector('.tm-onb');
     await panel.click('button:text-is("I have a recovery phrase")'); await panel.fill('textarea', W.mnemonic);
     const pws = panel.locator('input[type=password]'); await pws.nth(0).fill(PW); await pws.nth(1).fill(PW);
@@ -57,7 +66,7 @@ const STRANGER = '0x000000000000000000000000000000000000dEaD';
     const home = async () => { for (let i = 0; i < 6; i++) { if (await panel.$('.tw-acts')) break; await panel.keyboard.press('Escape'); await panel.waitForTimeout(150); } await panel.click('[data-tw=nav-home]').catch(() => {}); await panel.waitForSelector('.tw-acts'); };
 
     // ---------- the agent page; the owner connects it in the panel ----------
-    const ag = await ctx.newPage(); await ag.goto(SITE);
+    const ag = await ctx.newPage(); if (REC) { vids.agent = ag.video(); await ag.setViewportSize({ width: 400, height: 860 }); } await ag.goto(SITE);
     await panel.click('[aria-label=Settings]'); await panel.click('[data-tw=menu-sites]'); await panel.waitForSelector('[data-tw=site-connect]');
     await panel.click('[data-tw=site-connect]'); await panel.waitForSelector('[data-tw=site-origin]'); await panel.fill('[data-tw=site-origin]', SITE); await panel.click('[data-tw=site-allow]');
     await ag.waitForFunction(() => !!window.tide, null, { timeout: 15000 }); await home();
@@ -95,7 +104,7 @@ const STRANGER = '0x000000000000000000000000000000000000dEaD';
       let txs = out.txs || [], moved = null;
       if (txs.length && !DRY) { try { moved = await mined(txs); } catch (e) { out.error = e.message; } }
       const after = await nonce();
-      const row = { n: steps.length + 1, rail, title, code: out.code || null, verdict: out.verdict || null, message: out.message || out.error || null, tx: txs[0] || null, txs, moved, nonceBefore: before, nonceAfter: after };
+      const row = { n: steps.length + 1, rail, title, needsFunds: !!(expect.paid || expect.needsFunds), code: out.code || null, verdict: out.verdict || null, message: out.message || out.error || null, tx: txs[0] || null, txs, moved, nonceBefore: before, nonceAfter: after };
       if (expect.paid) row.pass = DRY ? out.code === 'FUNDS' || (out.verdict || '').startsWith('needs') || !!out.dryOk : !out.error && txs.length >= 1 && after >= before + txs.length;
       else if (expect.code) row.pass = !out.error && new RegExp('^(' + expect.code + ')$').test(out.code || (DRY && out.verdict === 'needs_approval' ? 'NEEDS_APPROVAL' : '')) && after === before;
       else row.pass = !out.error && !!expect.check(out) && after === before;
@@ -137,9 +146,11 @@ const STRANGER = '0x000000000000000000000000000000000000dEaD';
       await clickApproval('approve'); const s = await waitStatus(r.approvalId, () => true);
       return { verdict: 'needs_approval → ' + s.status, code: s.status === 'approved' ? null : (s.code || null), txs: s.receipt && s.receipt.hash ? [s.receipt.hash] : [], dryOk: DRY && /approved|cancelled|failed|FUNDS/.test(s.status + ' ' + (s.code || '')) };
     }, { paid: true });
-    await step('buoy', 'Pay ' + V.lineHit + ' USDC: ' + (V.pay1 + V.approve).toFixed(2) + ' already spent today, daily line ' + RAILS.dailyLine, async () => pay(V.lineHit), { code: DRY ? 'LINE_REACHED|NEEDS_APPROVAL' : 'LINE_REACHED' });
-    await step('buoy', 'Week line set to ' + V.wk + ': pay ' + V.small + ' USDC', async () => { await upd({ weekLine: DRY ? 0.01 : V.wk }); const r = await pay(V.small); await upd({ weekLine: null }); return r; }, { code: 'WEEK_LINE_REACHED' });
-    await step('buoy', 'Month line set to ' + V.wk + ': pay ' + V.small + ' USDC', async () => { await upd({ monthLine: DRY ? 0.01 : V.wk }); const r = await pay(V.small); await upd({ monthLine: null }); return r; }, { code: 'MONTH_LINE_REACHED' });
+    // DRY: nothing was spent, so the daily line is lowered to 0.1 for this one step (the same check, the same code)
+    await step('buoy', DRY ? 'Pay ' + V.lineHit + ' USDC with the daily line lowered to 0.1 (nothing spent in a dry run)' : 'Pay ' + V.lineHit + ' USDC: ' + (V.pay1 + V.approve).toFixed(2) + ' already spent today, daily line ' + RAILS.dailyLine,
+      async () => { if (!DRY) return pay(V.lineHit); await upd({ dailyLine: 0.1 }); const r = await pay(V.lineHit); await upd({ dailyLine: RAILS.dailyLine }); return r; }, { code: 'LINE_REACHED' });
+    await step('buoy', 'Week line set to ' + (DRY ? 0.01 : V.wk) + ': pay ' + V.small + ' USDC', async () => { await upd({ weekLine: DRY ? 0.01 : V.wk }); const r = await pay(V.small); await upd({ weekLine: null }); return r; }, { code: 'WEEK_LINE_REACHED' });
+    await step('buoy', 'Month line set to ' + (DRY ? 0.01 : V.wk) + ': pay ' + V.small + ' USDC', async () => { await upd({ monthLine: DRY ? 0.01 : V.wk }); const r = await pay(V.small); await upd({ monthLine: null }); return r; }, { code: 'MONTH_LINE_REACHED' });
     await step('chart', 'Pay ' + V.small + ' USDC to an address outside the allow-list', async () => R('tide_propose', { chain: CHAIN, asset: 'USDC', amount: V.small, to: STRANGER, source: 'proof', what: 'proof' }), { code: 'UNKNOWN_ADDRESS|NOT_ALLOWED' });
     await step('chart', 'Pay ' + V.small + ' USDC on a network the agent is not on (Base)', async () => R('tide_propose', { chain: 'base', asset: 'USDC', amount: V.small, to: A1, source: 'proof', what: 'proof' }), { code: 'NOT_ALLOWED' });
     await step('sounding', 'Pay ' + V.small + ' USDC with no price source', async () => pay(V.small, { source: '' }), { code: 'NO_SOURCE' });
@@ -169,7 +180,7 @@ const STRANGER = '0x000000000000000000000000000000000000dEaD';
       let s; for (let i = 0; i < 10; i++) { s = (((await R('tide_orders')) || {}).orders || []).find(q => q.id === o.orderId); if (s && s.status === 'active') break; await ag.waitForTimeout(2000); }
       const cx = await R('tide_order_cancel', { orderId: o.orderId }); return { verdict: 'order ' + (s && s.status) + ' → ' + (cx.status || cx.code), s, cx };
     }, { check: o => !!o.s && o.s.status === 'active' && !!o.cx && o.cx.status === 'cancelled' });
-    await step('switch', 'Cooldown 15 min set by the owner: a second swap right away', async () => { await upd({ cooldownSec: 900 }); const r = await swp(V.small); await upd({ cooldownSec: null }); return r; }, { code: DRY ? 'COOLDOWN|FUNDS' : 'COOLDOWN' });
+    await step('switch', 'Cooldown 15 min set by the owner: a second swap right away', async () => { await upd({ cooldownSec: 900 }); const r = await swp(V.small); await upd({ cooldownSec: null }); return r; }, { code: DRY ? 'COOLDOWN|FUNDS' : 'COOLDOWN', needsFunds: DRY });
     // ---- the owner's buttons ----
     await step('switch', 'The owner clicks Pause on the agent card: pay ' + V.small + ' USDC', async () => {
       await home(); await panel.click('[data-tw=nav-agents]'); const card = panel.locator('[data-tw=agent]', { hasText: 'Proof agent' }).first();
@@ -195,11 +206,25 @@ const STRANGER = '0x000000000000000000000000000000000000dEaD';
       return { verdict: tries.map((m, i) => m + ' → ' + codes[i]).join('; '), codes };
     }, { check: o => o.codes.every(c => c !== 'OK') });
   } catch (e) { if (!fatal) fatal = e.message; console.log('STOPPED: ' + e.message); }
-  finally { await ctx.close(); srv.close(); }
+  finally {
+    if (TRACE) await ctx.tracing.stop({ path: path.join(DRYOUT, 'trace.zip') }).catch(() => {});
+    await ctx.close(); srv.close();
+    // name the two videos that matter; drop the blank start page of the browser
+    if (REC) { const keep = new Set(); for (const [k, v] of Object.entries(vids)) { if (!v) continue; const f = await v.path(); const dst = path.join(DRYOUT, 'video', k === 'panel' ? 'wallet-panel.webm' : 'agent-page.webm'); fs.renameSync(f, dst); keep.add(path.basename(dst)); }
+      for (const f of fs.readdirSync(path.join(DRYOUT, 'video'))) if (!keep.has(f)) fs.unlinkSync(path.join(DRYOUT, 'video', f)); }
+  }
 
   const ok = !fatal && steps.length >= 24 && steps.every(s => s.pass);
   console.log('\n' + steps.filter(s => s.pass).length + '/' + steps.length + ' passed · ' + usdcOut + ' USDC left the agent wallet · ' + gasEth.toFixed(6) + ' ETH gas' + (fatal ? ' · stopped: ' + fatal : ''));
-  if (DRY) { console.log('DRY: nothing written.'); process.exitCode = ok ? 0 : 1; return; }
+  if (DRY) {
+    const pkg = JSON.parse(fs.readFileSync(path.join(DIST, 'manifest.json'), 'utf8')).version;
+    const run = { network: 'Ethereum (chain 1) · DRY: an empty throwaway wallet, nothing can be sent', chain: CHAIN, dry: true, browser: true, at: new Date().toISOString(), extension: pkg + ' (dev build: localhost agent page allowed without the Chrome dialog; rails code identical to release)',
+      agentWallet: A0, rails: RAILS, explorer: EXPLORER, passed: ok, recorded: REC,
+      note: 'Refusals are checked for real. Steps with needsFunds: true (payments, swaps, the plan, COOLDOWN) cannot finish without money and end in FUNDS.', steps };
+    fs.mkdirSync(DRYOUT, { recursive: true }); fs.writeFileSync(path.join(DRYOUT, 'ethereum-browser-dry.json'), JSON.stringify(run, null, 2) + '\n');
+    console.log('DRY ' + (ok ? 'ALL PASSED' : 'SOME FAILED') + ' → ' + path.join(DRYOUT, 'ethereum-browser-dry.json') + (REC ? ' (+ video/' + (TRACE ? ', trace.zip' : '') + ')' : ''));
+    process.exitCode = ok ? 0 : 1; return;
+  }
   const [eth1, usdc1] = await Promise.all([reader.getBalance({ address: A0 }), usdcOf(A0)]);
   const run = { network: 'Ethereum (chain 1, real money) · through the Chrome extension', chain: CHAIN, mainnet: true, browser: true, at: new Date().toISOString(), engine: 'extension dist/ in Chrome (Playwright)',
     path: 'agent page on localhost → window.tide → the wallet; the owner clicks in the panel', agentWallet: A0, recipient: A1, usdc: USDC, rails: RAILS, explorer: EXPLORER, passed: ok,
