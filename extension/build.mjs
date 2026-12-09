@@ -15,7 +15,7 @@ if (EXTRA_HOSTS.join() !== [LLAMA_ORIGIN].join()) { console.error('EXTRA_HOSTS m
 const OUT_ARG = process.argv.find(a => a.startsWith('--out='));
 const D = path.resolve(OUT_ARG ? OUT_ARG.slice(6) : 'dist');
 // ---- chat server URL (our proxy to the model; the API key only on the server) ----
-// dev (default): http://localhost:8787. Production: node build.mjs --release with CHAT_PROXY=https://… ; without CHAT_PROXY the chat is offline.
+// dev (default): http://localhost:8787. Production: node build.mjs --release with CHAT_PROXY=https://… ; without CHAT_PROXY the chat answers only the quick buttons and the guide.
 const RELEASE = process.argv.includes('--release') || process.env.TIDE_RELEASE === '1';
 let CHAT_PROXY = process.env.CHAT_PROXY != null ? String(process.env.CHAT_PROXY).trim().replace(/\/$/, '') : (RELEASE ? '' : 'http://localhost:8787');
 if (CHAT_PROXY) {

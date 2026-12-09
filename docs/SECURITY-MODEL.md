@@ -47,7 +47,7 @@ Showing the phrase and removing the wallet require the password; *Erase* require
 
 ## Chat data flow
 
-The chat is local-first. When a question needs the model, the panel sends a **summary** to the chat server, which holds the model API key (the extension never does). Before the first message the chat shows what is sent, with **Continue** / **Offline only**; nothing is sent until the owner picks one. Addresses, transaction hashes and sites are not sent; EVM addresses and `0x` 64-hex strings in typed text are replaced; text that looks like a recovery phrase is neither sent nor stored. The model can return only text, *views* (drawn from local data and re-validated) and *proposal cards*; every action needs the owner's click and runs through the same engine methods and guards as the UI. *Offline only* sends nothing. Full list: [PRIVACY.md](PRIVACY.md#the-wallet-assistant-chat).
+The quick buttons, the guide and refusal explanations are answered on the device. For other questions the panel sends a **summary** to the chat server, which holds the model API key (the extension never does). Before the first message the chat shows what is sent, with **Continue**; nothing is sent until the owner presses it. Addresses, transaction hashes and sites are not sent; EVM addresses and `0x` 64-hex strings in typed text are replaced; text that looks like a recovery phrase is neither sent nor stored. The model can return only text, *views* (drawn from local data and re-validated) and *proposal cards*; every action needs the owner's click and runs through the same engine methods and guards as the UI. *Offline only* sends nothing. Full list: [PRIVACY.md](PRIVACY.md#the-wallet-assistant-chat).
 
 ## Adversaries and defences
 
@@ -59,7 +59,7 @@ The chat is local-first. When a question needs the model, the panel sends a **su
 | **Price / swap manipulation** | sandwich, drain via a skewed pool | Verified Uniswap v3 contracts only; `minOut` enforced on-chain; simulation before signing; exact-amount approvals; pool price checked against DefiLlama (`PRICE_DEVIATION`); sanity bands on derived prices. |
 | **Someone at the unlocked computer** | send funds, read the phrase | Auto-lock; password for the phrase, removal and trading sessions; *Stop all agents*. An unlocked wallet is, by design, usable by whoever is at the keyboard. |
 | **Password guessing on a copied profile** | decrypt the vault offline | PBKDF2 600 000 + AES-GCM. A weak password remains weak. |
-| **Chat model or chat server** | trigger actions, learn addresses | Proposal cards only; owner click required; no addresses, hashes or sites in the summary; *Offline only*. |
+| **Chat model or chat server** | trigger actions, learn addresses | Proposal cards only; owner click required; no addresses, hashes or sites in the summary. |
 | **Local bridge (`sdk/bridge`)** | other sites or machines call it | 127.0.0.1 only, random token per start, Host and Origin checks, no CORS, separate page key. See [sdk/README.md](../sdk/README.md#security). |
 | **Supply chain** | malicious dependency | Few runtime deps (viem, @noble/curves, @noble/hashes, @scure/base, @scure/bip32, @scure/bip39, qrcode-generator), exact versions in `package-lock.json`; no remote code; build rejects `eval` / `new Function` / remote scripts and any host outside the list. |
 

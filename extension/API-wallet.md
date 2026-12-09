@@ -122,7 +122,7 @@ Balance and agent spend ("what's my balance", "how much did agent X spend today 
 |---|---|---|
 | `chat.send` | `{ text, mentions:[{symbol, chain}], chain, holdings:[{symbol, amount}], agents?:[{name, paused, killed, spentToday, spentWeek, spentMonth, dailyLine, weekLine, monthLine, perTxLimit, approveAbove}], contacts?:[{name, chain}] }` | `{ ok, user, reply, offline }`; `reply.proposal` is one of the cards above. While the answer is being written, `chat.delta` events `{ text }` (the full text so far) go to the panel port |
 | `chat.history` | — | `{ ok, messages, online, offlineOnly }` (v6: the last 200, no older than 30 days; `tm.chat` is AES-GCM with a key from the unlocked session phrase; locked = `LOCKED`, `messages: []`; cards from a previous session or older than 15 min have `stale: true`) |
-| `chat.settings` / `chat.setOfflineOnly` | — / `true\|false` | `{ ok, offlineOnly }`: "offline only" = not a single request to the server |
+| `chat.settings` / `chat.setOfflineOnly` | — / `true\|false` | `{ ok, offlineOnly }`: "offline only" = not a single request to the server. **Dev builds only:** in release builds (model-first, since 0.2.3) `setOfflineOnly` clears the flag and always returns `offlineOnly: false` |
 | `chat.rate` | `messageId, 'up'\|'down'\|null` | `{ ok, rating }`: the rating is local only (`tm.chatRatings`, encrypted; category, route, view; no text, addresses or amounts) |
 | `chat.exportRatings` | — | `{ ok, count, json }`: JSON for the developer (`kind: 'tide-wallet-chat-ratings'`) |
 | `chat.digest` / `chat.digestState` | `{agents, approvals, refusals, gas}` / `{dismissed?, collapsed?}` | `{ ok, items, show, collapsed, ru }`: the digest on open, from local data, no server |

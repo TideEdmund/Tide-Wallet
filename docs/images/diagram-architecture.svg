@@ -92,7 +92,7 @@
   <text class="w" x="716" y="348">Chat server (optional)</text>
   <text class="s" x="716" y="370">holds the model key</text>
   <text class="s" x="716" y="388">gets no addresses or keys</text>
-  <text class="s" x="716" y="406">"Offline only" sends nothing</text>
+  <text class="s" x="716" y="406">Quick buttons: answered on device</text>
 
   <path class="ln2" d="M640 200H696" marker-end="url(#g)"/>
   <path class="ln2" d="M640 270H696" marker-end="url(#g)"/>

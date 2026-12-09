@@ -10,7 +10,7 @@ const B = read('ethereum-browser.json'), E = read('ethereum.json'), S = read('ba
 const RAIL = { info: '—', check: 'dry run', buoy: 'Spending limits', lighthouse: 'Asks you', chart: 'Allowed list', sounding: 'Price check', switch: 'On/off', swap: 'swap', plan: 'plan', order: 'order', rails: 'rails' };
 const short = v => String(v || '').split(';')[0].replace(/^site methods:.*/, 'no such method').slice(0, 60);
 const L = ['# Tide Wallet: the rails, proven on chain', '',
-  'A paid step is a mined transaction from the agent wallet (links below). A refused step leaves the agent wallet\'s **nonce unchanged**: nothing was signed or sent. Anyone can check every line on Etherscan.', ''];
+  'A paid step is a mined transaction from the agent wallet (links below). A refused step leaves the agent wallet\'s **nonce unchanged**: no transaction was broadcast. That the rails decide *before* anything is signed is shown by the code (`extension/src/core/engine.js`: the rails run first, signing comes after) and by the step logs; the chain alone cannot show that nothing was signed locally. Anyone can check every line on Etherscan.', ''];
 
 function table(R, withRail) {
   const ex = R.explorer;
@@ -33,7 +33,7 @@ for (const [R, n] of [[E, 2], [S, 3]]) if (R) {
     table(R, false), '', 'Raw data: [' + R.chain + '.json](' + R.chain + '.json). Script: `extension/tools/proof-run.mjs`.', '');
 }
 if (T) {
-  L.push('## ' + (S ? 4 : 3) + '. Time rails (clock moved, nothing signed)', '', 'Temporary access cannot be waited for in a live run, so the wallet engine runs with its clock moved forward, on an empty throwaway wallet: only dry-run checks and refusals.', '',
+  L.push('## ' + (S ? 4 : 3) + '. Time rails (clock moved, nothing sent)', '', 'Temporary access cannot be waited for in a live run, so the wallet engine runs with its clock moved forward, on an empty throwaway wallet: only dry-run checks and refusals.', '',
     '| # | Check | Answer | Result |\n|---|---|---|---|', ...T.steps.map(s => '| ' + s.n + ' | ' + s.title + ' | ' + (s.code ? '`' + s.code + '`' : s.verdict) + ' | ' + (s.pass ? 'pass' : '**fail**') + ' |'), '',
     'Raw data: [time.json](time.json). Script: `extension/tools/proof-time.mjs`.', '');
 }

@@ -100,13 +100,13 @@ Networks drop connections. A wallet that says "nothing was sent" after a timeout
   <img src="docs/images/home.png" width="190" alt="Home: balance across networks">
   <img src="docs/images/agent-rails.png" width="190" alt="Agent card: five rails in plain words">
   <img src="docs/images/approvals.png" width="190" alt="Requests above the threshold wait for the owner">
-  <img src="docs/images/chat-notice.png" width="190" alt="Chat: what is sent, and Offline only">
+  <img src="docs/images/chat-notice.png" width="190" alt="Chat: what is sent">
 </p>
 <p align="center"><sub>Balances shown are examples.</sub></p>
 
 - One panel: balances, send, receive, swap, agents, approvals, history.
 - **Stop all agents**: one button pauses every agent, plan and order and cancels everything waiting.
-- A built-in chat that is **local-first** and **only proposes**: every action is a card you confirm. "Offline only" sends nothing. → [docs/PRIVACY.md](docs/PRIVACY.md)
+- A built-in chat that **only proposes**: every action is a card you confirm. The quick buttons and the guide are answered on the device; other questions go to the model with a summary that has no addresses or keys. → [docs/PRIVACY.md](docs/PRIVACY.md)
 
 ---
 

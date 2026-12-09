@@ -1,6 +1,6 @@
 # Tide Wallet: the rails, proven on chain
 
-A paid step is a mined transaction from the agent wallet (links below). A refused step leaves the agent wallet's **nonce unchanged**: nothing was signed or sent. Anyone can check every line on Etherscan.
+A paid step is a mined transaction from the agent wallet (links below). A refused step leaves the agent wallet's **nonce unchanged**: no transaction was broadcast. That the rails decide *before* anything is signed is shown by the code (`extension/src/core/engine.js`: the rails run first, signing comes after) and by the step logs; the chain alone cannot show that nothing was signed locally. Anyone can check every line on Etherscan.
 
 ## 1. Through the Chrome extension, Ethereum mainnet, real USDC
 
@@ -60,7 +60,7 @@ The same engine without the browser, through the path an agent site uses (`siteC
 
 Raw data: [ethereum.json](ethereum.json). Script: `extension/tools/proof-run.mjs`.
 
-## 3. Time rails (clock moved, nothing signed)
+## 3. Time rails (clock moved, nothing sent)
 
 Temporary access cannot be waited for in a live run, so the wallet engine runs with its clock moved forward, on an empty throwaway wallet: only dry-run checks and refusals.
 

@@ -2,7 +2,7 @@
 
 What the Tide Wallet extension keeps, what leaves your device, and where it goes. This page mirrors the privacy policy published at [tidewallet.cc/#docs/privacy](https://tidewallet.cc/#docs/privacy) and is checked against the code (`extension/build.mjs`, `extension/src/core/chains.js`, `extension/src/core/engine.js`, `extension/src/chat/service.js`). If they disagree, the code is what runs; please report the difference.
 
-> **Operator and contact:** questions and requests about your data go to **support@tidewallet.cc**. The operator's legal details will be published here before the first store release.
+> **Operator and contact:** Tide Wallet is maintained by the team behind [github.com/TideEdmund/Tide-Wallet](https://github.com/TideEdmund/Tide-Wallet). Questions and requests about your data go to **support@tidewallet.cc**. Formal legal details of the operator are not published yet; this line changes when they are.
 
 **Short version.** Your recovery phrase, password and keys are created and kept on your device and never reach us. The extension has no account, no analytics, no tracking and no ads. Nothing is sold.
 
@@ -25,7 +25,9 @@ The extension can reach only the hosts below: the build checks that the CSP `con
 | Public RPC / API nodes of each network (table below) | reading balances, fees, quotes; sending a transaction you signed | your address on that network, the calls needed for it, the signed transaction. Like any server, your IP address. A sent transaction is public on-chain. |
 | Uniswap v3 quoter contracts | swap quotes | nothing extra: quotes are read through the same RPC nodes |
 | `coins.llama.fi` (DefiLlama) | mainnet USD prices and 24 h change | the **same fixed list of all built-in tokens**, in fixed batches, identical for every user; no address, no holdings, no cookies, no referrer. Never on test networks. |
-| Chat server (`api.tidewallet.cc` in release builds) | only when you send a chat message, after the first-message notice | the summary described below. Never with *Offline only* on. |
+| Chat server (`api.tidewallet.cc` in release builds): `POST /chat` | when you send a chat message that is not one of the quick buttons, after the first-message notice | the summary described below |
+| Chat server: `GET /hub/news` (Tide Hub) | when the wallet shows the Tide Hub banner or tab: at most every 10 minutes, or when you press *Refresh* in the Hub | nothing about you: a plain request with no address, balance or id. If you linked a Tide Pass, the 24-hour pass token is attached (see below). Like any server, your IP address. |
+| Chat server: `POST /pass/link`, `POST /hub/vote` (Tide Pass) | only when you press *Link pass* or vote | see *Tide Pass* below |
 | Block explorers, faucets | only when you click a link | opened in a normal browser tab; the extension sends them nothing |
 
 ### Nodes by network
@@ -56,14 +58,25 @@ The extension can reach only the hosts below: the build checks that the CSP `con
 
 ## The wallet assistant (chat)
 
-- **Local-first.** Tables, cards, the opening digest, refusal explanations and many answers are produced on your device from the wallet's own data.
-- **First-message notice.** Before the first message goes to the server, the chat shows what is sent, with **Continue** and **Offline only**. Until you press one, nothing is sent.
-- **Offline only** (chat settings) sends nothing at all.
-- **What is sent** when a question needs the model: your recent chat messages (up to 20, each up to 2 000 characters); the coins you mention; coin symbols on your balance in the current network with amounts rounded to 4 significant digits; the current network; a short summary of your agents (name, paused, spent today / week / month, limits; no addresses or sites) and of waiting approvals (a recipient only as "contact *name*", "on allow-list" or "unknown address"); recent events in short form; account names; contact names with their networks.
+- **The model answers.** Since 0.2.3 the release build sends your questions to the model through the chat server. There is no offline-only mode in the release build any more.
+- **Answered on your device, nothing sent:** the quick buttons under the input (*What's pending*, *My agents*, *Activity*, *Help*, *Watch a test agent*), the guide and FAQ questions as they are written, a click on a refusal in your history ("why was it refused?"), the opening digest, and completing a swap card you are already filling in.
+- **First-message notice.** Before the first message goes to the server, the chat shows what is sent, with **Continue**. Until you press it, nothing is sent; *Help* and *Watch a test agent* work without it.
+- **If you do not want anything sent,** use only the quick buttons and the guide, or do not use the chat: the wallet itself works without it.
+- **If the server does not answer,** the chat says so and offers *Try again*; it does not make up an answer on the device.
+- **What is sent** when a question goes to the model: your recent chat messages (up to 20, each up to 2 000 characters); the coins you mention; coin symbols on your balance in the current network with amounts rounded to 4 significant digits; the current network; a short summary of your agents (name, paused, spent today / week / month, limits; no addresses or sites) and of waiting approvals (a recipient only as "contact *name*", "on allow-list" or "unknown address"); recent events in short form; account names; contact names with their networks.
 - **Before sending**, addresses in your text are replaced with `[address]`: EVM (`0x` + 40 hex), Bitcoin (bech32 and legacy), Solana and other base58 addresses, Tron (`T…`) and Stellar (`G…`, `M…`). 64-character hex strings, with or without `0x`, become `[hidden key or hash]`. A message that looks like a recovery phrase (12+ BIP-39 words in a row) or a private key (Stellar `S…` seed, Bitcoin WIF, a base58 Solana secret, a bare 64-hex key, an extended `xprv` key) is neither sent nor saved.
 - **Never sent:** your wallet address, contact or recipient addresses, transaction hashes, connected sites, recovery phrase, password or keys.
 - The chat server forwards the summary to an AI model provider through an OpenAI-compatible API to write the answer, and logs only method, path, status, timing and model tier, not message text (`server/chat-proxy/server.mjs`).
 - The assistant only proposes. Every swap, send, approval and agent change happens when you press the button.
+
+## Tide Pass (future TIDE token)
+
+Tide Pass is not live yet: the TIDE token does not exist, and the wallet shows *Soon*. When it is live:
+
+- **Your tier is computed on your device.** The wallet reads the TIDE balance of its own accounts and the total supply from Robinhood Chain nodes (a public read, like any balance). Nothing about the result is sent anywhere.
+- **Linking the pass is optional** and is the only time an address goes to our server. *Link pass* signs a plain-text message (not a transaction, costs nothing) with the account that holds the most TIDE. The server checks the signature and reads that address's TIDE balance, then returns a pass token valid for 24 hours. The server keeps no list of linked addresses; the address is inside the token, which stays on your device.
+- **Votes (Tide tier only).** A vote stores your address and your choice for that poll on the server (one vote per address, replaced if you vote again), so that each holder votes once. When votes are kept on disk they are in one file (`votes.json`) on the server; without a data folder they live in memory until a restart. Votes are not published with addresses; only counts are shown.
+- **Unlink** removes the token from your device. To have a vote deleted, write to support@tidewallet.cc.
 
 ## Agent sites
 
@@ -81,6 +94,7 @@ A site sees nothing until you press *Connect this site* and allow it in Chrome's
 - **Erase this wallet:** unlock screen → *Forgot password?* → *Erase this wallet* → type `ERASE`. Everything the extension stored is deleted, bridges are removed from all sites.
 - **Remove wallet:** Settings → *Remove wallet from this browser* (password required). Removing the extension deletes its data too.
 - **Chat:** *Clear history* in the chat settings.
+- **Tide Pass:** *Unlink* in Tide Hub removes the pass token from your device.
 - Keep your recovery phrase: without it funds cannot be reached again. Nobody holds a copy.
 
 ## Third parties

@@ -214,7 +214,7 @@ The **AI** tab is an assistant for your wallet. It answers about balances, agent
 
 - It **only proposes.** A swap, a send, a pause, a rail change or Stop all is always a card that you confirm. The chat cannot sign or change anything by itself.
 - Many answers (balance, history, my agents, what is pending, help) are computed **on your device** at once.
-- Before your **first** message, the chat shows what would go to the chat server and lets you choose **Offline only**, which sends nothing at all. You can change this later in the chat settings (the gear in the chat header).
+- Before your **first** message, the chat shows what would go to the chat server and waits for **Continue**. The quick buttons, the guide and refusal explanations are answered on your device; other questions go to the model. If the server does not answer, the chat says so and offers *Try again*.
 - What may be sent when a question needs the model: your message, coin symbols with rounded amounts, the network, agent names and limits, contact **names**. **Never** your addresses, keys, recovery phrase, password or the sites you use. Details: [PRIVACY.md](PRIVACY.md).
 - Chat history is encrypted on this device and unreadable while the wallet is locked. Clear it in the chat settings.
 - The chat understands English and Russian.

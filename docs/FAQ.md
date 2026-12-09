@@ -157,7 +157,7 @@ The chat answers from your wallet's data on your device. Tables and cards are dr
 No. It only proposes: every swap, send, approval or rule change is a card that you confirm yourself.
 
 ### Can I use the chat without any server?
-Yes. Choose **Offline only** before your first message or in the chat settings. Nothing is sent; simple questions and cards still work on your device.
+Partly. The quick buttons (*What's pending*, *My agents*, *Activity*, *Help*, *Watch a test agent*), the guide and refusal explanations are answered on your device. Any other question goes to the model through the chat server, after the first-message notice. Since 0.2.3 there is no offline-only mode; the wallet itself works without the chat.
 
 ### Which languages does the chat understand?
 English and Russian.

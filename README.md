@@ -77,7 +77,7 @@ Every network has a primary and a fallback public node, no API keys. Chain ids, 
 
 <p align="center">
   <img src="docs/images/accounts-networks.png" width="200" alt="One account, one address per network family: EVM, Bitcoin, Solana, Tron, Stellar">
-  <img src="docs/images/chat-notice.png" width="200" alt="Chat: before the first message, what is sent and the Offline only choice">
+  <img src="docs/images/chat-notice.png" width="200" alt="Chat: before the first message, what is sent">
 </p>
 
 ## The five rails
@@ -124,7 +124,7 @@ Tide Wallet does not predict prices and promises no returns. Details and limits:
 
 ## Chat
 
-A built-in assistant answers about balances, agents, approvals and refusals. It is **local-first**: tables, cards and many answers are computed on the device. When a question needs the model, a short summary (no addresses, keys or sites) goes to the chat server, which holds the model key; before the **first** message the chat shows what is sent and offers **Offline only**, which sends nothing at all. The chat **only proposes**: every swap, send, approval or rail change is a card the owner confirms. History is encrypted. What goes where: **[docs/PRIVACY.md](docs/PRIVACY.md)**.
+A built-in assistant answers about balances, agents, approvals and refusals. The quick buttons, the guide and refusal explanations are answered on the device; other questions go to the model: a short summary (no addresses, keys or sites) goes to the chat server, which holds the model key; before the **first** message the chat shows what is sent and waits for **Continue**. The chat **only proposes**: every swap, send, approval or rail change is a card the owner confirms. History is encrypted. What goes where: **[docs/PRIVACY.md](docs/PRIVACY.md)**.
 
 ## For agent developers: the 10-minute path
 
@@ -169,7 +169,7 @@ npm run build          # development build -> extension/dist (chat server: http:
 
 Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, pick `extension/dist`. The toolbar icon opens the side panel.
 
-Release build: `CHAT_PROXY=https://your-chat-server node build.mjs --release`, or `npm run pack` for a checked store zip. Without `CHAT_PROXY` a release build's chat is offline only. The chat server is in [`server/chat-proxy/`](server/chat-proxy/).
+Release build: `CHAT_PROXY=https://your-chat-server node build.mjs --release`, or `npm run pack` for a checked store zip. Without `CHAT_PROXY` a release build's chat answers only the quick buttons and the guide. The chat server is in [`server/chat-proxy/`](server/chat-proxy/).
 
 ## Tests
 

@@ -4,8 +4,11 @@
 
 - Fix: `tide_swap` from `window.tide` now passes `slippageBps` to the rails, so an agent site that asks for more than its limit gets `SLIPPAGE_LIMIT` (before, the value was dropped and the safe 0.5 % default was always used). Found by the on-chain proof run, covered by a test.
 - Proof of the rails on Ethereum mainnet through the extension: [proof/PROOF.md](proof/PROOF.md).
+- Source: tag `v0.2.4` (commit `63df709`). Package `tide-wallet-0.2.4.zip`, SHA-256 `eb349d9a9b0e4baf15cfeb9f977aaae20b10e2fb1ba78919f3a2219e4efbaf7a`.
 
 ## 0.2.3 — 2026-12-08
+
+> **Source note.** Build 0.2.3 from commit `1f93d49`. The tag `v0.2.3` points to an earlier commit (`f9a1640`) that does not contain `extension/`: the release was created before the source was uploaded. Package `tide-wallet-0.2.3.zip`, SHA-256 `0e8a87d099366f9d3ac7fdd8ebb9c48fbf85f153b5ec326894132b204fe3edec`.
 
 **Assistant**
 - The model answers. Only the quick buttons (What's pending, My agents, Activity, Help), the guide questions as written, a refusal click and the swap draft are answered on the device.

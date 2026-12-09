@@ -1,6 +1,6 @@
 // Public proof of the rails: a site agent pays through the real wallet engine (src/core/engine.js), the same path as window.tide
 // (siteConnect -> approveConnect -> sitePropose), and every step is checked independently on chain:
-// a paid step = a mined USDC transfer of exactly that amount; a refused step = the agent account's nonce did not move (nothing was signed).
+// a paid step = a mined USDC transfer of exactly that amount; a refused step = the agent account's nonce did not move (nothing was broadcast; that the rails run before signing is in engine.js).
 //
 //   node tools/proof-run.mjs                        Base Sepolia (test money), wallet test/.testnet-wallet.json
 //   CHAIN=ethereum node tools/proof-run.mjs --init  Ethereum mainnet: create a NEW wallet only for this run, print its addresses (never the phrase)
@@ -177,7 +177,7 @@ async function main() {
 function writeProofMd() {
   const runs = fs.readdirSync(OUT).filter(f => f.endsWith('.json')).map(f => JSON.parse(fs.readFileSync(path.join(OUT, f), 'utf8'))).sort((x, y) => (y.mainnet ? 1 : 0) - (x.mainnet ? 1 : 0));
   const L = ['# Tide Wallet: the rails, proven on chain', '', 'Each run uses the wallet engine itself (`extension/src/core/engine.js`) through the same path as an agent site (`siteConnect → approveConnect → sitePropose`, what `window.tide` calls).',
-    'A paid step is a mined USDC transfer of exactly that amount. A refused step leaves the agent wallet\'s nonce unchanged: nothing was signed or sent.', ''];
+    'A paid step is a mined USDC transfer of exactly that amount. A refused step leaves the agent wallet\'s nonce unchanged: no transaction was broadcast (the rails run before signing; see engine.js).', ''];
   for (const R of runs) {
     const ex = R.explorer;
     L.push('## ' + R.network, '', '- Run: ' + R.at.slice(0, 16).replace('T', ' ') + ' UTC · result: **' + (R.passed ? 'all ' + R.steps.length + ' checks passed' : 'some checks failed') + '**',

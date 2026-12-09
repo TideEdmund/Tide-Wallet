@@ -43,8 +43,8 @@ flowchart LR
 | Trading | `src/core/trading.js` | pure functions: trading-rail fields and templates, pair rules, price deviation, drawdown, plan / order validation and schedules, FIFO P&L |
 | Non-EVM | `src/core/nonevm/` | `derive.js` (BIP84 / SLIP-0010 / SEP-0005 paths), `btc.js`, `sol.js`, `tron.js`, `xlm.js` (addresses, transaction formats, signing), `net.js` (HTTP with fallback, 2 MB cap, no cookies), `adapters.js` (balances, send quotes, sign and broadcast, status, history) |
 | Service worker | `src/bg.js` | hosts the engine; ports for panel and pages; bridge registration (`chrome.scripting`); alarms (auto-lock, approvals, trade tick every minute); notifications; badge |
-| Chat service | `src/chat/service.js` | encrypted history, first-message notice state, offline-only, redaction, request / stream to the chat server, ratings, digest |
-| Chat local | `src/chat/local.js`, `src/chat/faq.js` | local-first router, offline parsing (RU + EN), view validation, digest, refusal explanations; FAQ generated from `server/chat-proxy/knowledge/` |
+| Chat service | `src/chat/service.js` | encrypted history, first-message notice state, model-first routing (quick questions on the device), redaction, request / stream to the chat server, ratings, digest |
+| Chat local | `src/chat/local.js`, `src/chat/faq.js` | on-device router for quick questions and the demo, offline parsing (RU + EN), view validation, digest, refusal explanations; FAQ generated from `server/chat-proxy/knowledge/` |
 | Provider | `src/inpage.js`, `src/content.js` | `window.tide` (frozen, `request()` always resolves) and the bridge with a fixed method list |
 | Panel | `src/panel.js` | onboarding (create with a 3-word backup check, import, unlock, *Forgot password*), mounts `wallet.js` with an adapter to the service worker |
 | Wallet UI | `wallet/wallet.js`, `wallet/wallet.css` | all screens: home, send / receive / swap, agents and rails, plans and orders, approvals, activity, chat, settings. |
@@ -96,7 +96,7 @@ There are **no static content scripts**. The bridge (`inpage.js` in the main wor
 
 ## Chat
 
-Local-first: simple questions, tables (*views*), the opening digest and refusal explanations are answered on the device. Other questions go to the chat server after the first-message notice, with a summary that contains no addresses, hashes or sites. The model returns text, views (re-validated locally) and proposal cards; every action is the owner's click on the same engine methods as the UI. *Offline only* sends nothing. History is encrypted (HKDF-SHA256 from the unlocked phrase → AES-GCM). See [PRIVACY.md](PRIVACY.md).
+Model-first (release builds since 0.2.3): the quick buttons, guide and FAQ questions as written, the opening digest and refusal explanations are answered on the device. Other questions go to the chat server after the first-message notice, with a summary that contains no addresses, hashes or sites. The model returns text, views (re-validated locally) and proposal cards; every action is the owner's click on the same engine methods as the UI. *Offline only* sends nothing. History is encrypted (HKDF-SHA256 from the unlocked phrase → AES-GCM). See [PRIVACY.md](PRIVACY.md).
 
 ## Build
 

@@ -493,17 +493,18 @@ export const FAQ = [
       "данные",
       "assistant",
       "ассистент",
-      "offline only",
-      "только офлайн",
-      "offline mode",
+      "offline",
+      "офлайн",
+      "tide hub",
+      "news",
       "chat history",
       "история чата"
     ],
     "actions": [
       "chat_settings"
     ],
-    "a": "Only your message text, the coins you mention, the coin symbols on your balance with rounded amounts, the current network, a short agents summary (names, paused or not, spending and lines; no addresses, no sites), waiting approvals and recent events in short (the recipient only as \"contact Bob\", \"on allow-list\" or \"unknown address\"), account names and contact names with their networks. Never your address, contact or recipient addresses, hashes, phrase, password or keys. Help, the guide, the test agent and simple questions are answered on this device. Chat settings → Offline only sends nothing at all.",
-    "ru": "Только текст сообщения, упомянутые монеты, символы монет на балансе с округлёнными суммами, текущую сеть, краткую сводку агентов (имена, на паузе или нет, траты и линии; без адресов и сайтов), ожидающие одобрения и последние события кратко (получатель только как «контакт Bob», «в списке агента» или «неизвестный адрес»), имена аккаунтов и контактов с сетями. Никогда — ваш адрес, адреса контактов и получателей, хеши, фразу, пароль или ключи. Помощь, гид, тестовый агент и простые вопросы отвечаются на устройстве. Настройки чата → Offline only не отправляют ничего."
+    "a": "Only your message text, the coins you mention, the coin symbols on your balance with rounded amounts, the current network, a short agents summary (names, paused or not, spending and lines; no addresses, no sites), waiting approvals and recent events in short (the recipient only as \"contact Bob\", \"on allow-list\" or \"unknown address\"), account names and contact names with their networks. Never your address, contact or recipient addresses, hashes, phrase, password or keys. The quick buttons, Help, the guide, the test agent and refusal explanations are answered on the device and send nothing. Separately, the Tide Hub tab reads the news feed from the server at most every 10 minutes, with no address or data about you. There is no offline-only mode since 0.2.3.",
+    "ru": "Только текст сообщения, упомянутые монеты, символы монет на балансе с округлёнными суммами, текущую сеть, краткую сводку агентов (имена, на паузе или нет, траты и линии; без адресов и сайтов), ожидающие одобрения и последние события кратко (получатель только как «контакт Bob», «в списке агента» или «неизвестный адрес»), имена аккаунтов и контактов с сетями. Никогда — ваш адрес, адреса контактов и получателей, хеши, фразу, пароль или ключи. Кнопки быстрых вопросов, Помощь, гид, тестовый агент и объяснение отказа отвечаются на устройстве и ничего не отправляют. Отдельно вкладка Tide Hub раз в 10 минут читает ленту новостей с сервера, без адреса и данных о вас. Режима «только офлайн» с версии 0.2.3 нет."
   },
   {
     "id": "stop_all",

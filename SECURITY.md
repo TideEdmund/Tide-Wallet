@@ -47,8 +47,9 @@ Out of scope:
 
 | Version | Status |
 |---|---|
-| `main` (0.2.0, unreleased) | receives fixes |
-| 0.1.0 | superseded; please test against `main` |
+| 0.2.4 (Chrome Web Store, tag `v0.2.4`) | current release, receives fixes |
+| `main` | next release; fixes land here first |
+| 0.2.3 and older | superseded; please update to 0.2.4 |
 
 Only the latest version receives security fixes.
 
