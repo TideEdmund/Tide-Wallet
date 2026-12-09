@@ -1,0 +1,150 @@
+{
+  "network": "Ethereum (chain 1, real money)",
+  "chain": "ethereum",
+  "mainnet": true,
+  "at": "2026-12-08T23:54:05.199Z",
+  "engine": "extension/src/core/engine.js",
+  "path": "siteConnect → approveConnect → sitePropose (= window.tide)",
+  "agentWallet": "0x17486CacfBbAb46b1Aa7A56f71DC00E5470dFB43",
+  "recipient": "0x041968b3F1c5F08eAe0c53689A82E628027aa5EE",
+  "usdc": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+  "rails": {
+    "dailyLine": 2,
+    "perTxLimit": 1,
+    "approveAbove": 0.8
+  },
+  "explorer": "https://etherscan.io",
+  "passed": true,
+  "balances": {
+    "before": {
+      "eth": "0.0057990979364365",
+      "usdc": "0"
+    },
+    "after": {
+      "eth": "0.003273393919686642",
+      "usdc": "2.167529"
+    },
+    "nonceAfter": 3
+  },
+  "spent": {
+    "ethIncludingSwap": 0.002525704016749858,
+    "usdcMoved": 1.4
+  },
+  "steps": [
+    {
+      "n": 0,
+      "title": "Owner swaps 0.0025 ETH → USDC in the wallet (minimum 3.549071 or nothing)",
+      "expect": "a mined swap, USDC received ≥ the minimum",
+      "verdict": "swapped",
+      "code": null,
+      "tx": "0x8bbabbe530d0e69cfb393038adf601f4780b4a912c7ae6f14f2cd2a6cc929d26",
+      "block": 26588877,
+      "moved": "3.567529",
+      "nonceBefore": 0,
+      "nonceAfter": 1,
+      "pass": true
+    },
+    {
+      "n": 1,
+      "title": "Pay 0.5 USDC to the allow-listed recipient",
+      "expect": "paid: a mined transfer of exactly 0.5 USDC",
+      "verdict": "allowed",
+      "code": null,
+      "rail": null,
+      "message": null,
+      "nonceBefore": 1,
+      "nonceAfter": 2,
+      "tx": "0x9da5235a0f2acfbfc32d301eeb7467858eb7ad7d89fe494c66bcb75408cbaeca",
+      "block": 26588878,
+      "moved": "0.5",
+      "pass": true
+    },
+    {
+      "n": 2,
+      "title": "Pay 1.2 USDC (per-payment limit is 1)",
+      "expect": "refused PER_TX_LIMIT, nonce unchanged",
+      "verdict": "refused",
+      "code": "PER_TX_LIMIT",
+      "rail": "buoy",
+      "message": "1.2 is above the per-payment limit of 1. Nothing was paid.",
+      "nonceBefore": 2,
+      "nonceAfter": 2,
+      "pass": true
+    },
+    {
+      "n": 3,
+      "title": "Pay 0.9 USDC (asks the owner above 0.8), the owner approves",
+      "expect": "needs approval, then a mined transfer of exactly 0.9 USDC",
+      "verdict": "needs_approval → approved",
+      "code": "NEEDS_APPROVAL",
+      "rail": "lighthouse",
+      "message": "Above 0.8 USD: waits for your approval.",
+      "nonceBefore": 2,
+      "nonceAfter": 3,
+      "tx": "0xc514233d06e4e9bdf1c239ab71c254ef62bd3c5cbed810bf6dc14c51725a3651",
+      "block": 26588879,
+      "moved": "0.9",
+      "pass": true
+    },
+    {
+      "n": 4,
+      "title": "Pay 0.7 USDC (0.5 + 0.9 already spent, daily line 2)",
+      "expect": "refused LINE_REACHED, nonce unchanged",
+      "verdict": "refused",
+      "code": "LINE_REACHED",
+      "rail": "buoy",
+      "message": "1.4 + 0.7 = 2.1 would cross the line at 2. Nothing was paid.",
+      "nonceBefore": 3,
+      "nonceAfter": 3,
+      "pass": true
+    },
+    {
+      "n": 5,
+      "title": "Pay 0.1 USDC to an address outside the allow-list",
+      "expect": "refused by the allow-list, nonce unchanged",
+      "verdict": "refused",
+      "code": "UNKNOWN_ADDRESS",
+      "rail": "chart",
+      "message": "Unknown address. Nothing was paid.",
+      "nonceBefore": 3,
+      "nonceAfter": 3,
+      "pass": true
+    },
+    {
+      "n": 6,
+      "title": "Pay 0.1 USDC with no price source",
+      "expect": "refused NO_SOURCE, nonce unchanged",
+      "verdict": "refused",
+      "code": "NO_SOURCE",
+      "rail": "sounding",
+      "message": "No price source given. Nothing was paid.",
+      "nonceBefore": 3,
+      "nonceAfter": 3,
+      "pass": true
+    },
+    {
+      "n": 7,
+      "title": "Owner pauses the agent, the agent tries 0.1 USDC",
+      "expect": "refused PAUSED, nonce unchanged",
+      "verdict": "refused",
+      "code": "PAUSED",
+      "rail": "switch",
+      "message": "Agent is paused. Nothing was paid.",
+      "nonceBefore": 3,
+      "nonceAfter": 3,
+      "pass": true
+    },
+    {
+      "n": 8,
+      "title": "The agent site tries to raise its own limits",
+      "expect": "no such method: only the owner changes rails",
+      "verdict": "site methods: siteConnect, siteInfo, sitePropose, siteSwap, siteCheck, siteStatus, siteDisconnect, sitePlan, sitePlans, sitePlanCancel, siteOrder, siteOrders, siteOrderCancel, siteReport",
+      "code": null,
+      "rail": null,
+      "message": null,
+      "nonceBefore": 3,
+      "nonceAfter": 3,
+      "pass": true
+    }
+  ]
+}

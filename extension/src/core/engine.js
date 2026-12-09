@@ -1532,7 +1532,7 @@ export function createEngine(opts = {}) {
       const a = agentByOrigin(o); if (!a) return err('NOT_CONNECTED', 'This site is not connected to Tide Wallet. Call tide_connect first.');
       const l = await needUnlockedQuiet(); if (l) return l;
       p = p || {};
-      return swapFor(a, { chain: p.chain, from: p.from, to: p.to, amount: p.amount, source: p.source, what: p.what }, o);
+      return swapFor(a, { chain: p.chain, from: p.from, to: p.to, amount: p.amount, source: p.source, what: p.what, slippageBps: p.slippageBps }, o);   // slippageBps: the site may ask up to the agent's limit (<sounding> SLIPPAGE_LIMIT above it)
     },
     // tide_check: dry run for the site's own agent. The same rails on a copy, writes nothing (no refusal counters, no journal, no approvals),
     // does not check funds. The site gets only the verdict, rail, code and text; no quotes and no internal fields.

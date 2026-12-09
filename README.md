@@ -48,6 +48,23 @@ Agents are web pages (or server and LLM agents through the [SDK](sdk/README.md))
 </p>
 <p align="center"><sub>The Tide Wallet side panel. Balances shown are examples.</sub></p>
 
+
+## Proof, on chain
+
+The rails were run on **Ethereum mainnet with real USDC, through the Chrome extension itself**: an agent page calls `window.tide`, and every owner action (Connect, Approve, Cancel, Pause, Stop all, Kill, approving a plan and an order) is a click in the wallet panel. **25 of 25 checks passed.**
+
+| Rail | What was tried | Result |
+|---|---|---|
+| Spending limits | per payment, daily, week and month lines | paid below them ([tx](https://etherscan.io/tx/0x3b23c33046974feee0851b5cd26c23a8d6b25965fe278a68860f587353434e9b)); `PER_TX_LIMIT`, `LINE_REACHED`, `WEEK_LINE_REACHED`, `MONTH_LINE_REACHED` above them, no transaction |
+| Asks you | above the threshold | Approve → paid ([tx](https://etherscan.io/tx/0x51e52e45bedb13f2e914458c21a681ffd926e2f3d6416b2b9d57a1f8ad8d89df)); Cancel → nothing sent; no answer in 10 s → expired, nothing sent |
+| Allowed list | unknown address, other network, swap while off, coin not on the list | `UNKNOWN_ADDRESS`, `NOT_ALLOWED`, `TOKEN_NOT_ALLOWED`, no transaction |
+| Price check | no price source, slippage above the agent's limit | `NO_SOURCE`, `SLIPPAGE_LIMIT`, no transaction |
+| On/off | working hours, cooldown, Pause, Stop all, Kill | `OUTSIDE_HOURS`, `COOLDOWN`, `PAUSED`; Stop all cancels a waiting request; after Kill the site is cut off |
+| Trading | agent swap, a DCA plan with one approval, a limit order | swap and plan step mined ([tx](https://etherscan.io/tx/0x79678e3ad37026a68535199add5acc71b9a159b019eab20bd86b19e968fb0ef7), [tx](https://etherscan.io/tx/0x0ade79f458f44c237bc806a5a2fa2d8c3712053454e0e73b7f4770a4bc0ce77c)); order approved, waited, cancelled |
+| Rails | the site tries to change its own limits | no such method (`BAD_METHOD`) |
+
+A refused step leaves the agent wallet's nonce unchanged: nothing is signed. Agent wallet: [`0x17486CacfBbAb46b1Aa7A56f71DC00E5470dFB43`](https://etherscan.io/address/0x17486CacfBbAb46b1Aa7A56f71DC00E5470dFB43). Every step with its transaction and nonces, plus an engine run and the time rails (temporary access running out): [proof/PROOF.md](proof/PROOF.md). Re-run it with your own small wallet: `extension/tools/proof-browser.cjs`.
+
 ## Networks
 
 | | Send / receive | Swap | AI agents |

@@ -1,0 +1,63 @@
+{
+  "network": "Ethereum settings, engine clock moved, empty throwaway wallet: nothing signed",
+  "at": "2026-12-09T00:04:31.613Z",
+  "passed": true,
+  "steps": [
+    {
+      "n": 1,
+      "title": "Access for 1 hour: the site sees when it ends",
+      "code": null,
+      "verdict": "accessUntil 2026-12-09T01:04:31.578Z",
+      "message": null,
+      "pass": true
+    },
+    {
+      "n": 2,
+      "title": "Within the hour: a 0.3 USDC payment would pass (dry run, nothing sent)",
+      "code": null,
+      "verdict": "allowed",
+      "message": "Passes the rails now. Funds are checked only when the agent really pays.",
+      "pass": true
+    },
+    {
+      "n": 3,
+      "title": "59 minutes later: still allowed",
+      "code": null,
+      "verdict": "allowed",
+      "message": "Passes the rails now. Funds are checked only when the agent really pays.",
+      "pass": true
+    },
+    {
+      "n": 4,
+      "title": "61 minutes later: refused, access ran out",
+      "code": "EXPIRED",
+      "verdict": "refused",
+      "message": "Temporary access ended. The agent is paused. Nothing was paid.",
+      "pass": true
+    },
+    {
+      "n": 5,
+      "title": "A real payment after expiry: refused before anything is signed",
+      "code": "EXPIRED",
+      "verdict": "refused",
+      "message": "Temporary access ended. The agent is paused. Nothing was paid.",
+      "pass": true
+    },
+    {
+      "n": 6,
+      "title": "The agent paused itself (pausedBy: expired); only the owner can turn it on again",
+      "code": null,
+      "verdict": "paused true · by expired",
+      "message": null,
+      "pass": true
+    },
+    {
+      "n": 7,
+      "title": "The owner resumes it with access \"until I stop\": allowed again",
+      "code": null,
+      "verdict": "allowed",
+      "message": "Passes the rails now. Funds are checked only when the agent really pays.",
+      "pass": true
+    }
+  ]
+}

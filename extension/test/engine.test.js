@@ -764,6 +764,8 @@ test('sites: tide_swap goes through the rails; tide_status follows the owner for
   const ok = await E.siteSwap(SITE, { chain: 'base-sepolia', from: 'USDC', to: 'ETH', amount: 3, source: 'pool', what: 'gas' });
   assert.equal(ok.verdict, 'allowed'); assert.equal(ok.receipt.kind, 'swap');
   assert.equal((await E.siteSwap(SITE, { chain: 'base-sepolia', from: 'USDC', to: 'ETH', amount: 3 })).code, 'NO_SOURCE');
+  // proof run 2026-12-09: slippageBps from window.tide reaches the rails (it was dropped before, so SLIPPAGE_LIMIT never fired for a site)
+  { const sl = await E.siteSwap(SITE, { chain: 'base-sepolia', from: 'USDC', to: 'ETH', amount: 3, source: 'pool', what: 'gas', slippageBps: 300 }); assert.equal(sl.code, 'SLIPPAGE_LIMIT', JSON.stringify(sl)); }
   const w = await E.siteSwap(SITE, { chain: 'base-sepolia', from: 'ETH', to: 'USDC', amount: 0.01, source: 'pool' });
   assert.equal(w.verdict, 'needs_approval');
   assert.equal((await E.siteStatus(SITE, { approvalId: w.approvalId })).status, 'pending');
