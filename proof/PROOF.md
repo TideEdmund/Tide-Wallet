@@ -6,9 +6,13 @@ A paid step is a mined transaction from the agent wallet (links below). A refuse
 
 A refusal leaves nothing on chain: there is no transaction to look up, and an unchanged nonce only shows that nothing was sent. So for refused steps the mainnet table below is our own log. You do not have to trust it: the same 25 steps run on an **empty wallet** that the script creates for each run. Nothing can be sent, no money or gas is needed, and every refusal comes from the same rails code.
 
+**Run by GitHub, not by us.** The workflow [`.github/workflows/proof.yml`](../.github/workflows/proof.yml) runs these same steps on GitHub’s own machines on every release tag and every Monday: unit tests, the extension built from the tagged code, the 25 steps in Chromium with the owner’s clicks (Cancel, Approve, Pause, Stop all, Kill) made in the wallet panel. Each run publishes the step table in its summary and keeps the result JSON and two videos for 90 days. The JSON and the videos are signed with a build provenance attestation (Sigstore): `gh attestation verify ethereum-browser-dry.json -R TideEdmund/Tide-Wallet` shows that the file came from that workflow at that commit. Runs: [Actions → Proof (refusals, dry run)](https://github.com/TideEdmund/Tide-Wallet/actions/workflows/proof.yml).
+
+To run it on your own machine instead:
+
 ```bash
 git clone https://github.com/TideEdmund/Tide-Wallet && cd Tide-Wallet
-git diff --stat v0.2.6 -- extension/src wallet # empty: the wallet code is exactly release 0.2.6 (the latest release)
+git diff --stat v0.2.7 -- extension/src wallet # empty: the wallet code is exactly release 0.2.7 (the latest release)
 cd extension && npm ci && node build.mjs          # dev build: see the note below
 npm i --no-save playwright@1.61.1 && npx playwright install chromium
 PROOF_DRY=1 RECORD=1 node tools/proof-browser.cjs # about 2 minutes; RECORD=1 also saves a video
