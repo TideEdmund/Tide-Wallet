@@ -8,7 +8,7 @@ A refusal leaves nothing on chain: there is no transaction to look up, and an un
 
 ```bash
 git clone https://github.com/TideEdmund/Tide-Wallet && cd Tide-Wallet
-git diff --stat v0.2.5 -- extension/src wallet # empty: the wallet code is exactly release 0.2.5 (only the proof tools are newer)
+git diff --stat v0.2.6 -- extension/src wallet # empty: the wallet code is exactly release 0.2.6 (the latest release)
 cd extension && npm ci && node build.mjs          # dev build: see the note below
 npm i --no-save playwright@1.61.1 && npx playwright install chromium
 PROOF_DRY=1 RECORD=1 node tools/proof-browser.cjs # about 2 minutes; RECORD=1 also saves a video
@@ -19,7 +19,7 @@ PowerShell: `$env:PROOF_DRY=1; $env:RECORD=1; node tools/proof-browser.cjs`.
 
 Why a dev build: in the store build, connecting a `localhost` agent page asks Chrome for permission in a system dialog that a script cannot click. The dev build allows `localhost` in advance. The rails, the engine and the panel are the same code.
 
-Our dry run (2026-12-09 11:38 UTC, extension 0.2.5): **25 of 25 steps as expected**, nonce of the empty wallet stayed at 0. Video: [wallet panel](dry/video/wallet-panel.webm), [agent page](dry/video/agent-page.webm). Raw data: [dry/ethereum-browser-dry.json](dry/ethereum-browser-dry.json).
+Our dry run (2026-12-09 13:34 UTC, extension 0.2.6): **25 of 25 steps as expected**, nonce of the empty wallet stayed at 0. Video: [wallet panel](dry/video/wallet-panel.webm), [agent page](dry/video/agent-page.webm). Raw data: [dry/ethereum-browser-dry.json](dry/ethereum-browser-dry.json).
 
 | # | Agent asks | Dry run (no money) | Mainnet run | Same rails code? | Unit test |
 |---|---|---|---|---|---|

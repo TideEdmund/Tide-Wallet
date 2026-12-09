@@ -44,7 +44,7 @@ if (DRYR) {
     'A refusal leaves nothing on chain: there is no transaction to look up, and an unchanged nonce only shows that nothing was sent. So for refused steps the mainnet table below is our own log. You do not have to trust it: the same 25 steps run on an **empty wallet** that the script creates for each run. Nothing can be sent, no money or gas is needed, and every refusal comes from the same rails code.', '',
     '```bash',
     'git clone https://github.com/TideEdmund/Tide-Wallet && cd Tide-Wallet',
-    'git diff --stat v0.2.5 -- extension/src wallet # empty: the wallet code is exactly release 0.2.5 (only the proof tools are newer)',
+    'git diff --stat v0.2.6 -- extension/src wallet # empty: the wallet code is exactly release 0.2.6 (the latest release)',
     'cd extension && npm ci && node build.mjs          # dev build: see the note below',
     'npm i --no-save playwright@1.61.1 && npx playwright install chromium',
     'PROOF_DRY=1 RECORD=1 node tools/proof-browser.cjs # about 2 minutes; RECORD=1 also saves a video',
