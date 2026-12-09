@@ -1,0 +1,92 @@
+# Refusals run by GitHub, not by the team.
+# The real extension (extension/dist) runs in Chromium; an agent page on localhost calls window.tide; the owner's clicks
+# (Approve, Decline, Pause, Stop all, Kill) are made in the wallet panel. The wallet is created for each run and is EMPTY:
+# nothing can be sent, no money and no secrets are used. Every refusal is checked against Ethereum mainnet (the nonce must not move).
+# The result JSON and the two videos are signed with a build provenance attestation (Sigstore), so anyone can check
+# that they came from this workflow at this commit:  gh attestation verify ethereum-browser-dry.json -R TideEdmund/Tide-Wallet
+name: Proof (refusals, dry run)
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+  schedule:
+    - cron: '17 6 * * 1'   # every Monday, so a reader always finds a recent run
+
+permissions:
+  contents: read
+
+concurrency:
+  group: proof-dry
+  cancel-in-progress: false
+
+jobs:
+  refusals:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write       # Sigstore signing for the attestation
+      attestations: write
+    defaults:
+      run:
+        working-directory: extension
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: extension/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Unit tests (one per refusal code)
+        run: npm test
+
+      - name: Build the extension (dev build, localhost agent page allowed)
+        run: node build.mjs
+
+      - name: Chromium
+        run: |
+          npm i --no-save playwright@1.61.1
+          npx playwright install --with-deps chromium
+
+      - name: Refusals through the extension (empty wallet)
+        env:
+          PROOF_DRY: '1'
+          RECORD: '1'
+        run: node tools/proof-browser.cjs
+
+      - name: Summary
+        if: always()
+        run: |
+          if [ -f ../proof/dry/ethereum-browser-dry.json ]; then
+            node tools/proof-summary.mjs >> "$GITHUB_STEP_SUMMARY"
+            echo '' >> "$GITHUB_STEP_SUMMARY"
+            echo '### SHA-256' >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            (cd ../proof/dry && sha256sum ethereum-browser-dry.json video/*.webm) >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Sign the result (build provenance)
+        if: success()
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            proof/dry/ethereum-browser-dry.json
+            proof/dry/video/*.webm
+
+      - name: Keep the result and the videos
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: proof-dry-${{ github.sha }}
+          path: proof/dry/
+          retention-days: 90
+          if-no-files-found: warn
