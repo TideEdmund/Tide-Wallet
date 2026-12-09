@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.4 — 2026-12-09
+
+- Fix: `tide_swap` from `window.tide` now passes `slippageBps` to the rails, so an agent site that asks for more than its limit gets `SLIPPAGE_LIMIT` (before, the value was dropped and the safe 0.5 % default was always used). Found by the on-chain proof run, covered by a test.
+- Proof of the rails on Ethereum mainnet through the extension: [proof/PROOF.md](proof/PROOF.md).
+
 ## 0.2.3 — 2026-12-08
 
 **Assistant**

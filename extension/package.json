@@ -1,6 +1,6 @@
 {
   "name": "tidemark-extension",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "private": true,
   "license": "MIT",
   "description": "Tide Wallet: self-custody Chrome extension (MV3) with rails for AI agents.",
