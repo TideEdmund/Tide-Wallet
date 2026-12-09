@@ -1,4 +1,3 @@
-[09  .github~ISSUE_TEMPLATE~bug_report.md.txt](https://github.com/user-attachments/files/36128373/09.github.ISSUE_TEMPLATE.bug_report.md.txt)
 ---
 name: Bug report
 about: Something does not work as described
