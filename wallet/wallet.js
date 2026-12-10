@@ -3764,8 +3764,36 @@
     }
     function viewHub() {
       var v = h('section', { class: 'tw-view', 'aria-label': 'Tide Hub' });
+      // ---------- TIDE: the token's own card (address, stage, curve progress). Data: hubApi.tide() -> our server's /token. Absent in the site demo. ----------
+      var TIDEAPI = hubApi && typeof hubApi.tide === 'function', tideBox = h('div', { 'data-tw': 'hub-tide' }), TD = null;
+      var tnum = function (n, d) { if (n == null || !isFinite(n)) return '—'; var a = Math.abs(n); if (a >= 1e9) return (n / 1e9).toFixed(2) + 'B'; if (a >= 1e6) return (n / 1e6).toFixed(2) + 'M'; if (a >= 1e3) return (n / 1e3).toFixed(1) + 'K'; if (a >= 1) return n.toFixed(d == null ? 2 : d); if (a === 0) return '0'; return n.toFixed(Math.min(18, 2 - Math.floor(Math.log10(a)))); };
+      function loadTide() { if (!TIDEAPI) return Promise.resolve(); return hubApi.tide().then(function (r) { TD = r && r.ok ? r : TD; }, function () {}); }
+      function drawTide() {
+        if (!TIDEAPI || !TD) { tideBox.replaceChildren(); return; }
+        var head1 = h('div', { class: 'tw-pass-head' }, [h('span', { class: 'tw-k', text: 'TIDE' }), h('span', { style: 'flex:1' }), h('span', { class: 'tw-mono tw-muted', text: 'Robinhood Chain · Pons' })]);
+        if (TD.status !== 'live') {
+          rc(tideBox, h('div', { class: 'tw-pass is-soon', 'data-tw': 'tide-soon' }, [head1, h('p', { class: 'tw-muted', text: 'Not launched yet. The contract address will appear here and on tidewallet.cc at the same moment. Any other address is not ours.' })]));
+          return;
+        }
+        var q = TD.quote || 'ETH', stageTxt = TD.stage === 'curve' ? 'On the bonding curve' : TD.stage === 'graduating' ? 'Curve complete · moving to Uniswap v4' : TD.stage === 'pool' ? 'Trading on Uniswap v4' : 'Live';
+        var rows = [head1,
+          h('div', { class: 'tw-tide-addr' }, [h('span', { class: 'tw-mono', 'data-tw': 'tide-addr', text: TD.token }), copyBtn(TD.token, 'Address')]),
+          h('b', { 'data-tw': 'tide-stage', text: stageTxt })];
+        if (TD.stage === 'curve' && TD.curve) {
+          var pct = Math.max(0, Math.min(100, TD.curve.progress * 100));
+          var bar = h('div', { class: 'tw-tide-bar', role: 'progressbar', 'aria-label': 'Bonding curve', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': pct.toFixed(1) }, [h('i', {})]);
+          bar.firstChild.style.width = pct.toFixed(2) + '%';
+          rows.push(bar, h('p', { class: 'tw-muted', 'data-tw': 'tide-curve', text: pct.toFixed(pct < 10 ? 2 : 1) + '% · ' + tnum(TD.curve.raised, 3) + ' of ' + tnum(TD.curve.threshold, 2) + ' ' + q + '. Then a Uniswap v4 pool with locked liquidity.' }));
+        }
+        if (TD.marketCap != null) rows.push(h('p', { class: 'tw-mono', text: 'Market cap ' + tnum(TD.marketCap) + ' ' + q + (TD.marketCapUsd != null ? ' · $' + tnum(TD.marketCapUsd) : '') }));
+        rows.push(h('div', { class: 'tw-tide-links' }, [
+          h('a', { class: 'tw-btn is-small is-main', href: TD.links.pons, target: '_blank', rel: 'noopener noreferrer', 'data-tw': 'tide-pons', text: 'Open on Pons' }),
+          h('a', { class: 'tw-btn is-small is-ghost', href: TD.links.explorer, target: '_blank', rel: 'noopener noreferrer', 'data-tw': 'tide-scan', text: 'Contract' })]));
+        rows.push(h('p', { class: 'tw-muted tw-tide-note', text: 'A new launch: the price can move fast and go to zero. 1% Pons fee per trade plus any creator tax. Not financial advice.' + (TD.stale ? ' Last known data.' : '') }));
+        rc(tideBox, h('div', { class: 'tw-pass tw-tide', 'data-tw': 'tide-card', 'data-stage': TD.stage }, rows));
+      }
       var passBox = h('div', { 'data-tw': 'hub-pass' }), ptsBox = h('div', { 'data-tw': 'hub-points' }), themeBox = h('div', { 'data-tw': 'hub-themes' }), pollBox = h('div', { 'data-tw': 'hub-polls' }), feedBox = h('div', { 'data-tw': 'hub-feed' });
-      var refresh = ibtn('refresh', 'Refresh', function () { run(refresh, function () { return Promise.all([loadPass(true), loadHub(true), loadPts()]); }, function () { drawAll(); toast('Hub updated'); }); }, 'is-sm');
+      var refresh = ibtn('refresh', 'Refresh', function () { run(refresh, function () { return Promise.all([loadTide(), loadPass(true), loadHub(true), loadPts()]); }, function () { drawAll(); toast('Hub updated'); }); }, 'is-sm');
       // ---------- Tide Points: one linked address, its total and level, how to earn, the public board. Features only, never payouts. ----------
       var PTS = hubApi && typeof hubApi.points === 'function';
       var PTS_WAYS = [['Link an address', '+100', 'once'], ['Vote in a roadmap poll', '+10', 'from 500 points, once per poll'], ['Invite someone', '+50', 'counted after their wallet makes 3 transactions; they get +25'], ['An agent pays through the rails', '+5', 'per mainnet payment or swap, counted on chain; in the weekly cap'], ['Report a bug or a security issue', '+50 to +1000', 'set by the team'], ['Quests and guides', 'varies', 'announced here']];
@@ -3903,9 +3931,9 @@
         }))));
         var top = r.news.items[0]; if (top && hubApi.seen) hubApi.seen(top.id);
       }
-      function drawAll() { drawPass(); drawPoints(); drawThemes(); drawPolls(); drawFeed(); }
-      add(v, [head('Tide Hub', ['home']), passBox, ptsBox, themeBox, pollBox, feedBox, h('p', { class: 'tw-muted tw-mnote', text: 'The pass and Tide Points unlock product features only: no payouts, no yield, no fee share. ' })]);
-      drawAll(); loadPass(false).then(drawAll); loadHub(false).then(drawAll); loadPts().then(drawAll);
+      function drawAll() { drawTide(); drawPass(); drawPoints(); drawThemes(); drawPolls(); drawFeed(); }
+      add(v, [head('Tide Hub', ['home']), tideBox, passBox, ptsBox, themeBox, pollBox, feedBox, h('p', { class: 'tw-muted tw-mnote', text: 'The pass and Tide Points unlock product features only: no payouts, no yield, no fee share. ' })]);
+      drawAll(); loadTide().then(drawAll); loadPass(false).then(drawAll); loadHub(false).then(drawAll); loadPts().then(drawAll);
       S.onData = function (k) { if (k === 'pass' || k === 'hub') drawAll(); };
       return v;
     }

@@ -9,9 +9,9 @@
 You draw the line. The agent spends below it and stops at it.</p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-0.2.7-0e0f12">
+  <img alt="version" src="https://img.shields.io/badge/version-0.2.8-0e0f12">
   <img alt="Chrome MV3" src="https://img.shields.io/badge/Chrome-Manifest%20V3-0e0f12">
-  <img alt="tests" src="https://img.shields.io/badge/unit%20tests-295%20%2B%2034%20SDK-0e0f12">
+  <img alt="tests" src="https://img.shields.io/badge/unit%20tests-299%20%2B%2034%20SDK-0e0f12">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-0e0f12">
 </p>
 

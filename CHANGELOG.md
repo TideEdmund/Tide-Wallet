@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.8 — 2026-12-10
+
+- **TIDE, ready for launch.** When TIDE's address is known (the one our server announces, or `PASS_TOKEN` in `pass.js`), the wallet adds TIDE to the token list of Robinhood Chain: balance, send and token page work like any other token. Until then nothing changes.
+- **TIDE card in Tide Hub.** Address with copy, launch stage and, while the token is on a Pons bonding curve, the progress to graduation; market cap; links to Pons and Blockscout (built in the wallet from the address, not taken from the server). Before launch it says the address will appear here and on tidewallet.cc at the same moment.
+- Server: `tide-token.mjs`, route `GET /token` (public chain data, cached 30 s, readable from any page). The launch stack is read on chain, not configured: the Pons v2 factory (bonding curve: `realQuoteReserve / graduationThreshold`, phase curve → swept → Uniswap v4 pool) or the Pons v3 factory (no curve, a locked Uniswap v4 pool from the first block). Pool price from Uniswap v4 `StateView.getSlot0`. Tests: `test-tide.mjs` (8 groups); checked against live Pons v2 and v3 tokens on Robinhood Chain.
+- Privacy: the TIDE card asks `api.tidewallet.cc/token` when you open Tide Hub (at most every 30 s); the request carries nothing about you. See docs/PRIVACY.md.
+- Tests: `extension/test/tide.test.js` (4). `e2e-hub.cjs` reads the number of banner slides from the bundled feed.
+- Source: tag `v0.2.8`. Package `tide-wallet-0.2.8.zip`, SHA-256 `a0ba5a9d52ab491e9a9fe7712753294602bffd150af4c83964d5e8b68dfa8dee`.
+
 ## 0.2.7 — 2026-12-09
 
 - **Tide Points.** Tide Hub → Tide Points: link one account (a signed plain-text message, no transaction) and earn points for actions the server can check (linking: 100 once; a roadmap vote: 10 per poll) and for work the team rewards by hand (bug and security reports, quests). Automatic points are capped at 300 a week. 500 points open the Ripple perks without TIDE (themes, holder ring, roadmap votes), 2000 add early posts. Points unlock features only: no payouts, no conversion promised.

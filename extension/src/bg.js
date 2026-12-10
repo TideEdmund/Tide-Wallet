@@ -32,6 +32,22 @@ const C = createChat({ store: area('local'), proxyUrl: CHAT_PROXY, key: () => E.
 // Offline or without a server: the copy bundled at build time (early posts and polls stripped). The pass link is opt-in: E.passProof() signs a
 // plain-text message with the holding account, the server checks it and the TIDE balance on Robinhood Chain and returns a pass token for 24 h.
 const HUB_KEY = 'tm.hub';
+let tideCache = null;
+const fin = (x, max) => (typeof x === 'number' && isFinite(x) && x >= 0 && x <= max ? x : null);
+function cleanTide(j) {
+  if (!j || j.ok !== true) return null;
+  if (j.status !== 'live') return { ok: true, status: 'soon' };
+  if (typeof j.token !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(j.token)) return null;
+  const stage = ['curve', 'graduating', 'pool', 'token'].includes(j.stage) ? j.stage : 'token';
+  const sym = typeof j.symbol === 'string' && /^[\w.$+-]{1,12}$/.test(j.symbol) ? j.symbol : 'TIDE';
+  const quote = typeof j.quote === 'string' && /^[\w.$+-]{1,12}$/.test(j.quote) ? j.quote : 'ETH';
+  const c = j.curve && typeof j.curve === 'object' ? { progress: fin(j.curve.progress, 1), raised: fin(j.curve.raised, 1e15), threshold: fin(j.curve.threshold, 1e15) } : null;
+  const lo = j.token.toLowerCase();
+  return { ok: true, status: 'live', token: j.token, symbol: sym, stage, stack: j.stack === 'v2' || j.stack === 'v3' ? j.stack : null, quote,
+    curve: stage === 'curve' && c && c.progress != null ? c : null, price: fin(j.price, 1e15), marketCap: fin(j.marketCap, 1e18), marketCapUsd: fin(j.marketCapUsd, 1e18),
+    supply: fin(j.supply, 1e30), stale: !!j.stale, at: fin(j.at, 1e15),
+    links: { pons: 'https://ponsfamily.com/launchpad/' + lo, explorer: 'https://robinhoodchain.blockscout.com/token/' + j.token } };
+}
 const hubGet = async () => { try { const o = await chrome.storage.local.get(HUB_KEY); return o[HUB_KEY] && typeof o[HUB_KEY] === 'object' ? o[HUB_KEY] : {}; } catch (e) { return {}; } };
 const hubSet = async v => { try { await chrome.storage.local.set({ [HUB_KEY]: v }); } catch (e) { /* storage full */ } };
 async function hubLinkToken() { const h = await hubGet(); return h.link && h.link.expiresAt > Date.now() ? h.link.token : null; }
@@ -122,6 +138,17 @@ const HUB = {
     catch (e) { return { ok: false, code: 'OFFLINE', message: 'The server is not reachable. Try again later.' }; }
   },
   async 'tg.unlink'() { try { await tgFetch('/tg/unlink', { body: {} }); } catch (e) { /* */ } const g = await tgGet(); await tgSet({ ...g, linked: false }); return { ok: true }; },
+  // TIDE state for the Hub card: CHAT_PROXY/token (public chain data). Every field is checked; links are built here from the address.
+  async 'tide.token'() {
+    if (!CHAT_PROXY) return { ok: false, code: 'OFFLINE' };
+    if (tideCache && Date.now() - tideCache.at < 30000) return tideCache.v;
+    try {
+      const r = await fetch(CHAT_PROXY + '/token', { credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(12000) });
+      const v = cleanTide(await r.json()); if (!v) return { ok: false, code: 'ERR' };
+      if (v.token) { try { await E._setPassToken(v.token); } catch (e) { /* ignore */ } }
+      tideCache = { at: Date.now(), v }; return v;
+    } catch (e) { return tideCache ? { ...tideCache.v, stale: true } : { ok: false, code: 'OFFLINE' }; }
+  },
   async 'hub.news'(a) {
     const h = await hubGet(), fresh = h.news && Date.now() - (h.at || 0) < 10 * 60000 && !(a[0] && a[0].refresh);
     if (fresh) return { ok: true, news: h.news, at: h.at, cached: true, link: h.link && h.link.expiresAt > Date.now() ? { tier: h.link.tier, expiresAt: h.link.expiresAt } : null, server: !!CHAT_PROXY };

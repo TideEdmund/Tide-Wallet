@@ -193,6 +193,14 @@ function buildTokens() {
   return out;
 }
 export const TOKENS = buildTokens();
+// TIDE (Robinhood Chain): its address is not known at build time. The engine adds it once the address is known
+// (PASS_TOKEN in pass.js, or the one our server feed announces). Same rules as the registry: one entry per address and per symbol.
+export const TIDE = { chain: 'robinhood', symbol: 'TIDE', name: 'Tide', decimals: 18, logo: 'logos/tokens/tide.webp', rank: 3 };
+export function addRuntimeToken(chain, raw) {
+  const list = TOKENS[chain], t = normalizeToken(raw); if (!list || !t || !t.address) return false;
+  if (list.some(x => x.symbol === t.symbol || (x.address && x.address.toLowerCase() === t.address.toLowerCase()))) return false;
+  list.push(t); return true;
+}
 
 // Swap: Uniswap v3 directly (testnets and mainnets with a verified deployment). Addresses are pinned and verified on-chain
 // (tools/check-dex.mjs: router.factory() = quoter.factory() = factory, router.WETH9() = quoter.WETH9() = weth).

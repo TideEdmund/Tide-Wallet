@@ -23,7 +23,7 @@ import { generateMnemonic, mnemonicToAccount, privateKeyToAccount, english } fro
 import { validateMnemonic } from '@scure/bip39';
 import { wordlist as bip39en } from '@scure/bip39/wordlists/english';
 import { seal, open, checkPassword, subKey, sealWith, openWith } from './vault.js';
-import { CHAINS, ALL_CHAINS, LIVE_CHAINS, NONEVM, TOKENS, DEX, chainById, anyChainById, nonEvmById, tokenOf, findToken, cleanText, ADDR_RE, agentChainOk } from './chains.js';
+import { CHAINS, ALL_CHAINS, LIVE_CHAINS, NONEVM, TOKENS, TIDE, addRuntimeToken, DEX, chainById, anyChainById, nonEvmById, tokenOf, findToken, cleanText, ADDR_RE, agentChainOk } from './chains.js';
 import { mnemonicToSeedSync } from '@scure/bip39';
 import { makeAdapters, keysFor, addressFor, checkAddress as nxCheck, guessFamily as addrFamily } from './nonevm/adapters.js';
 import { PATHS as NX_PATHS } from './nonevm/derive.js';
@@ -622,6 +622,9 @@ export function createEngine(opts = {}) {
   function wallet(id) { return S.accounts.find(w => w.id === id) || null; }
   // ---------- Tide Pass (pass.js): tier from the TIDE share of supply across this wallet's own accounts on Robinhood Chain ----------
   const passTokenOf = () => (opts.passToken !== undefined ? opts.passToken : PASS_TOKEN) || S.passToken || null;
+  // TIDE in the token list of Robinhood Chain (balances, send, token page) as soon as its address is known
+  const tideToken = () => { const a = passTokenOf(); if (a && isAddress(String(a))) addRuntimeToken(TIDE.chain, { ...TIDE, address: a }); };
+  ready.then(tideToken, () => {});
   // perks: the TIDE tier (read on chain) and the Tide Points level (from our server, bg.js) together, the better of each
   function perks() { const t = passTokenOf(); return perksFor(S.pass && t && S.pass.token === t ? S.pass.tier : null, S.ptsLevel); }
   function sessionMaxMs() { return Math.max(SESSION_MAX_MS, perks().sessionHours * 3600000); }
@@ -1337,7 +1340,7 @@ export function createEngine(opts = {}) {
         next: nx ? nx.id : null, toNextPct: nx ? Math.max(0, Number((nx.minPct - p.pct).toFixed(6))) : null, perks: perksFor(p.tier, S.ptsLevel), linkable: !!p.top && !!p.tier };
     },
     // bg.js only (not a panel method): the token address announced by our server feed, used while PASS_TOKEN in pass.js is still null
-    async _setPassToken(a) { await ready; if ((opts.passToken !== undefined ? opts.passToken : PASS_TOKEN) || !isAddress(String(a))) return { ok: false }; const t = getAddress(String(a)); if (S.passToken !== t) { S.passToken = t; S.pass = null; await save('passToken', 'pass'); } return { ok: true }; },
+    async _setPassToken(a) { await ready; if ((opts.passToken !== undefined ? opts.passToken : PASS_TOKEN) || !isAddress(String(a))) return { ok: false }; const t = getAddress(String(a)); if (S.passToken !== t) { S.passToken = t; S.pass = null; await save('passToken', 'pass'); } tideToken(); return { ok: true }; },
     // bg.js only: agent payments and swaps sent FROM this one address (the linked Tide Points address), settled, with a hash, newer than sinceMs.
     // Hashes of other accounts never leave the device. Each { chain, hash }.
     async pointsClaims(address, sinceMs) {

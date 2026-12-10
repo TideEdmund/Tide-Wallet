@@ -2,6 +2,7 @@
 // TIDE is not live (pass.js PASS_TOKEN null): the pass says Soon and reads no chain. Run: npm run build && NODE_PATH=<…> node test/e2e-hub.cjs
 const { chromium } = require('playwright'); const path = require('path'); const os = require('os'); const fs = require('fs');
 const DIST = path.resolve(__dirname, '../dist');
+const NSLIDES = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../server/chat-proxy/hub/news.json'), 'utf8')).slides.length;   // the bundled feed decides how many
 let pass = 0, fail = 0; const ok = (n, c, d) => { if (c) pass++; else fail++; console.log((c ? 'ok   ' : 'FAIL ') + n + (c ? '' : ' ' + JSON.stringify(d === undefined ? '' : d).slice(0, 300))); };
 (async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-ext-'));
@@ -19,13 +20,13 @@ let pass = 0, fail = 0; const ok = (n, c, d) => { if (c) pass++; else fail++; co
     await p.waitForSelector('[data-tw=hub-ad]', { timeout: 15000 });
     ok('banner under the network picker', await p.evaluate(() => { const n = document.querySelector('[data-tw=net-pick]'), a = document.querySelector('[data-tw=hub-ad]'); return a.getBoundingClientRect().top >= n.getBoundingClientRect().bottom - 1; }));
     await p.waitForSelector('.tw-hubcar', { timeout: 15000 });
-    ok('banner: image carousel from the bundled feed, 3 slides', await p.locator('[data-tw=hub-slide]').count() === 3);
+    ok('banner: image carousel from the bundled feed, ' + NSLIDES + ' slides', await p.locator('[data-tw=hub-slide]').count() === NSLIDES);
     ok('banner: slides are images inside the package', (await p.$$eval('[data-tw=hub-slide] img', l => l.map(i => i.naturalWidth > 0 && new URL(i.src).protocol === 'chrome-extension:'))).every(Boolean));
     ok('banner: each slide has a readable label', /Tide Pass/.test(await p.getAttribute('[data-tw=hub-slide]:first-child', 'aria-label')));
     await p.mouse.move(2, 2); await p.waitForTimeout(5800);
     ok('banner: turns by itself', (await p.getAttribute('.tw-hubcar', 'data-slide')) !== '1');
-    await p.click('[data-tw=hub-dot]:nth-child(3)'); await p.waitForTimeout(300);
-    ok('banner: dots pick a slide', (await p.getAttribute('.tw-hubcar', 'data-slide')) === '3');
+    await p.click('[data-tw=hub-dot]:nth-child(' + NSLIDES + ')'); await p.waitForTimeout(300);
+    ok('banner: dots pick a slide', (await p.getAttribute('.tw-hubcar', 'data-slide')) === String(NSLIDES));
     const box = await p.$eval('[data-tw=hub-ad-close]', b => { const r = b.getBoundingClientRect(); return [r.width, r.height]; });
     ok('banner: close is 44 px', box[0] >= 44 && box[1] >= 44, box);
     await p.click('[data-tw=hub-slide][aria-hidden=false]'); await p.waitForSelector('[data-tw=pass-soon]', { timeout: 15000 });

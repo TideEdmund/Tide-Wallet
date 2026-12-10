@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createPass } from './pass.mjs';
+import { createTideToken } from './tide-token.mjs';
 import { createPoints } from './points.mjs';
 import { createTelegram } from './telegram.mjs';
 
@@ -545,6 +546,7 @@ export function createServer(opts = {}) {
   const G = globalLimits(env), gl = { active: 0, minute: [], day: '', dayCount: 0 };
   // Tide Pass (pass.mjs): a linked holder keeps chatting after the shared daily budget is spent (a reserve, by tier) and gets a higher per-minute limit
   const pass = opts.pass || createPass(env, { now, fetch: opts.fetch });
+  const tide = opts.tide || createTideToken(env, { now, fetch: opts.fetch });
   // Tide Points (points.mjs): opt-in address link, a ledger of verifiable actions and team awards; never tied to chat messages
   const points = opts.points || createPoints(env, { now });
   // phone alerts (telegram.mjs): decline / stop all from the phone; never approve
@@ -575,6 +577,14 @@ export function createServer(opts = {}) {
     };
     if (req.url === '/health' && req.method === 'GET') return send(200, { ok: true, model: !!(create || (env.CHAT_API_KEY && env.CHAT_BASE_URL)), fast: !!String(env.CHAT_MODEL_FAST || '').trim() });
     const route = String(req.url || '').split('?')[0];
+    // TIDE token state for the site and the wallet: public chain data, readable from any page (no cookies, no addresses of users)
+    if (route === '/token') {
+      const pub = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET', 'access-control-max-age': '600' };
+      if (req.method === 'OPTIONS') return send(204, null, pub);
+      if (req.method !== 'GET') return send(405, { error: 'method_not_allowed' }, { ...pub, allow: 'GET, OPTIONS' });
+      if (limited(ip, 0)) return send(429, { error: 'rate_limited', message: 'Too many requests. Wait a minute.' }, { ...pub, 'retry-after': '60' });
+      const d = await tide.get(); return send(d.ok ? 200 : 503, d, { ...pub, 'cache-control': 'public, max-age=15' });
+    }
     if (route === '/hub/news' || route === '/pass/link' || route === '/hub/vote' || route === '/points/link' || route === '/points/me' || route === '/points/top' || route === '/points/claim') {
       if (origin && !okOrigin) return send(403, { error: 'origin_not_allowed' });
       if (req.method === 'OPTIONS') return send(204, null, okOrigin ? { 'access-control-allow-methods': 'GET, POST', 'access-control-allow-headers': 'content-type, x-tide-pass, x-tide-points', 'access-control-max-age': '600' } : {});

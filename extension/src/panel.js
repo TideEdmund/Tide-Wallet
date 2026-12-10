@@ -43,7 +43,7 @@ const chat = { send: p => call('chat.send', p), history: () => call('chat.histor
   onStage: fn => api.on('chat.stage', d => { if (d && typeof d.stage === 'string' && /^[a-z_]{2,20}$/.test(d.stage)) fn(d.stage); }) };
 
 // ---------- Tide Hub: news, releases and the Tide Pass link (server calls are made by bg.js) ----------
-const hub = { news: o => call('hub.news', o || {}), link: () => call('hub.link'), unlink: () => call('hub.unlink'), vote: (poll, option) => call('hub.vote', poll, option),
+const hub = { news: o => call('hub.news', o || {}), tide: () => call('tide.token'), link: () => call('hub.link'), unlink: () => call('hub.unlink'), vote: (poll, option) => call('hub.vote', poll, option),
   tgState: () => call('tg.state'), tgLink: () => call('tg.link'), tgUnlink: () => call('tg.unlink'),
   points: () => call('hub.points'), pointsLink: (walletId, invite) => call('hub.pointsLink', walletId || null, invite || null), pointsUnlink: () => call('hub.pointsUnlink'),
   seen: id => call('hub.seen', id), state: () => call('hub.state') };
