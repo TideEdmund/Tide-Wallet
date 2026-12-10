@@ -90,3 +90,42 @@ jobs:
           path: proof/dry/
           retention-days: 90
           if-no-files-found: warn
+
+  # Puts the signed result into the repository (proof/github/), so anyone can read and check it without a GitHub login:
+  # the committed latest.json is the same file, byte for byte, as the one signed above.
+  publish:
+    needs: refusals
+    if: success()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: proof-dry-${{ github.sha }}
+          path: dl
+
+      - name: Write proof/github
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p proof/github
+          cp dl/ethereum-browser-dry.json proof/github/latest.json
+          D=$(sha256sum proof/github/latest.json | cut -d' ' -f1)
+          IDX=$(curl -s -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/${{ github.repository }}/attestations/sha256:$D" \
+            | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{console.log(JSON.parse(s).attestations[0].bundle.verificationMaterial.tlogEntries[0].logIndex)}catch(e){console.log('')}})")
+          node extension/tools/proof-github-md.mjs "${{ github.run_id }}" "${{ github.sha }}" $IDX
+
+      - name: Commit to main
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add proof/github
+          if git diff --cached --quiet; then echo 'nothing new'; exit 0; fi
+          git commit -m "proof: refusals run ${{ github.run_id }} by GitHub Actions"
+          git push origin HEAD:main
