@@ -9,9 +9,9 @@
 You draw the line. The agent spends below it and stops at it.</p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-0.2.4-0e0f12">
+  <img alt="version" src="https://img.shields.io/badge/version-0.2.7-0e0f12">
   <img alt="Chrome MV3" src="https://img.shields.io/badge/Chrome-Manifest%20V3-0e0f12">
-  <img alt="tests" src="https://img.shields.io/badge/unit%20tests-283%20%2B%2031%20SDK-0e0f12">
+  <img alt="tests" src="https://img.shields.io/badge/unit%20tests-295%20%2B%2034%20SDK-0e0f12">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-0e0f12">
 </p>
 
@@ -19,6 +19,7 @@ You draw the line. The agent spends below it and stops at it.</p>
   <b><a href="docs/USER-GUIDE.md">User guide</a></b> ·
   <b><a href="docs/FAQ.md">FAQ</a></b> ·
   <b><a href="PRESENTATION.md">Deck</a></b> ·
+  <b><a href="https://tidewallet.cc/proof/">Proof</a></b> ·
   <a href="#the-five-rails">Rails</a> ·
   <a href="#how-it-fits-together">Architecture</a> ·
   <a href="#for-agent-developers-the-10-minute-path">Agent devs</a> ·

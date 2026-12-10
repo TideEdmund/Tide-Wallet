@@ -1,12 +1,14 @@
 # Tide Wallet: the rails, proven on chain
 
+**Every proof on one page, with links that work without an account: [tidewallet.cc/proof](https://tidewallet.cc/proof/).**
+
 A paid step is a mined transaction from the agent wallet (links below). A refused step leaves the agent wallet's **nonce unchanged**: no transaction was broadcast. That the rails decide *before* anything is signed is shown by the code (`extension/src/core/engine.js`: the rails run first, signing comes after) and by the step logs; the chain alone cannot show that nothing was signed locally. Anyone can check every line on Etherscan.
 
 ## Check the refusals yourself, without money
 
 A refusal leaves nothing on chain: there is no transaction to look up, and an unchanged nonce only shows that nothing was sent. So for refused steps the mainnet table below is our own log. You do not have to trust it: the same 25 steps run on an **empty wallet** that the script creates for each run. Nothing can be sent, no money or gas is needed, and every refusal comes from the same rails code.
 
-**Run by GitHub, not by us.** The workflow [`.github/workflows/proof.yml`](../.github/workflows/proof.yml) runs these same steps on GitHub’s own machines on every release tag and every Monday: unit tests, the extension built from the tagged code, the 25 steps in Chromium with the owner’s clicks (Cancel, Approve, Pause, Stop all, Kill) made in the wallet panel. Each run publishes the step table in its summary and keeps the result JSON and two videos for 90 days. The JSON and the videos are signed with a build provenance attestation (Sigstore): `gh attestation verify ethereum-browser-dry.json -R TideEdmund/Tide-Wallet` shows that the file came from that workflow at that commit. Runs: [Actions → Proof (refusals, dry run)](https://github.com/TideEdmund/Tide-Wallet/actions/workflows/proof.yml).
+**Run by GitHub, not by us.** The workflow [`.github/workflows/proof.yml`](../.github/workflows/proof.yml) runs these same steps on GitHub’s own machines on every release tag and every Monday: unit tests, the extension built from the tagged code, the 25 steps in Chromium with the owner’s clicks (Cancel, Approve, Pause, Stop all, Kill) made in the wallet panel. Each run publishes the step table in its summary and keeps the result JSON and two videos for 90 days. The JSON and the videos are signed with a build provenance attestation (Sigstore): `gh attestation verify ethereum-browser-dry.json -R TideEdmund/Tide-Wallet` shows that the file came from that workflow at that commit. Runs: [Actions → Proof (refusals, dry run)](https://github.com/TideEdmund/Tide-Wallet/actions/workflows/proof.yml). **The latest result, readable and checkable without a GitHub login:** [proof/github](github/README.md) (the signed file, its SHA-256, and public links to the signature and the run).
 
 To run it on your own machine instead:
 
@@ -142,6 +144,8 @@ An agent page calls a paid API that answers **402 Payment Required** (x402 v2). 
 |---|---|---|---|---|
 | 1 | new API, owner clicked "Always allow this API" | asked (new API) | 200 | [tx](https://sepolia.basescan.org/tx/0x46b18d78374976447108b6f0de620f4719099ff61fd58ecdf6a73111c3029eac) |
 | 2 | allowed API, below the threshold: paid without asking | not asked | 200 | [tx](https://sepolia.basescan.org/tx/0x33e627c580aa6beb6b9c99eab00d7071c98717a5165657162bdc9eb222fdf937) |
+
+Before this run, `extension/tools/x402/facilitator-check.mjs settle` had the same facilitator settle one more payment built by the wallet's x402 code (`src/core/x402.js`) for the same two accounts, outside the extension window: [tx](https://sepolia.basescan.org/tx/0x6d3fef5bd4d4641d60ddce83bcdf56e69d70b6da28d8d11191aef77c29e5d4ae). Three payments in all, every one on chain.
 
 Raw data: [x402-base-sepolia.json](x402-base-sepolia.json). Script: `extension/tools/x402/e2e-x402.mjs` (dev build, test USDC); `extension/tools/x402/facilitator-check.mjs verify` checks a wallet-made payment against the facilitator without moving anything.
 
