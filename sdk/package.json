@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "license": "MIT",
-  "description": "Tide Wallet agent SDK monorepo: @tidewallet/agent (browser + Node), tide-bridge (local HTTP bridge), tide-mcp (MCP server), Python client. No runtime dependencies.",
+  "description": "Tide Wallet agent SDK monorepo: @tidewallet/agent (browser + Node), @tidewallet/bridge (local HTTP bridge), @tidewallet/mcp (MCP server), Python client. No runtime dependencies.",
   "type": "module",
   "workspaces": ["agent-js", "bridge", "mcp"],
   "scripts": {

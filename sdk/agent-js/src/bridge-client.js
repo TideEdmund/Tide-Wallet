@@ -35,7 +35,7 @@ export class TideBridgeClient {
         const aborted = opt.signal && opt.signal.aborted;
         // a connection error before the bridge answered: for payments the bridge may have dispatched it, so no blind retry
         if (!aborted && !money && attempt < this.retries) { await new Promise(r => setTimeout(r, 500 * 2 ** attempt)); continue; }
-        throw new TideError(aborted ? 'ABORTED' : e.name === 'AbortError' ? 'TIMEOUT' : 'BRIDGE_OFFLINE', aborted ? 'Cancelled by the caller.' : 'tide-bridge is not reachable at ' + this.url + '. Is it running? (node sdk/bridge/bridge.mjs)');
+        throw new TideError(aborted ? 'ABORTED' : e.name === 'AbortError' ? 'TIMEOUT' : 'BRIDGE_OFFLINE', aborted ? 'Cancelled by the caller.' : 'tide-bridge is not reachable at ' + this.url + '. Is it running? (npx @tidewallet/bridge, or node sdk/bridge/bridge.mjs in the repository)');
       }
       clearTimeout(tm);
       if (res.ok && j) { delete j.ok; return j; }

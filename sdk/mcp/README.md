@@ -11,8 +11,10 @@ claude mcp add tide-wallet -- node /absolute/path/to/sdk/mcp/server.mjs
 Claude Desktop config:
 
 ```json
-{ "mcpServers": { "tide-wallet": { "command": "node", "args": ["/absolute/path/to/sdk/mcp/server.mjs"], "env": { "TIDE_AGENT_NAME": "llm-buyer" } } } }
+{ "mcpServers": { "tide-wallet": { "command": "npx", "args": ["-y", "@tidewallet/mcp"], "env": { "TIDE_AGENT_NAME": "llm-buyer" } } } }
 ```
+
+From a clone of the repository instead: `"command": "node", "args": ["/absolute/path/to/sdk/mcp/server.mjs"]`. Listed in the official MCP Registry as `io.github.TideEdmund/tide-wallet`.
 
 Environment variables:
 

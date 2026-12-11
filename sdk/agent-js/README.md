@@ -1,6 +1,6 @@
 # @tidewallet/agent
 
-SDK for AI agents that pay through Tide Wallet (`window.tide`). It has no dependencies. You get:
+SDK for AI agents that pay through Tide Wallet (`window.tide`). It has no dependencies. Install: `npm install @tidewallet/agent`. You get:
 
 - `src/tide-agent.js`: ESM (`import { TideAgent } from '@tidewallet/agent'`)
 - `dist/tide-agent.iife.js`: one file for `<script>`, global `TideAgentSDK` (`node build.mjs` rebuilds it)

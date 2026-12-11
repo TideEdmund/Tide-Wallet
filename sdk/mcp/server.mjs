@@ -5,8 +5,9 @@
 //   env: TIDE_BRIDGE_URL (default http://127.0.0.1:7417), TIDE_BRIDGE_TOKEN or TIDE_BRIDGE_TOKEN_FILE (default ~/.tide-bridge/token),
 //        TIDE_AGENT_NAME (shown in the bridge journal), TIDE_DEFAULT_CHAIN (default base-sepolia)
 import readline from 'node:readline';
-import { TideBridgeClient } from '../agent-js/src/bridge-client.js';
-import { explainRefusal } from '../agent-js/src/tide-agent.js';
+// installed from npm: the @tidewallet/agent package; inside the repository (node sdk/mcp/server.mjs): the source next door
+const { TideBridgeClient } = await import('@tidewallet/agent/bridge').catch(() => import('../agent-js/src/bridge-client.js'));
+const { explainRefusal } = await import('@tidewallet/agent').catch(() => import('../agent-js/src/tide-agent.js'));
 
 export const VERSION = '0.1.0';
 const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];

@@ -52,7 +52,7 @@ ESM: `import { TideAgent } from '@tidewallet/agent'` (the `sdk/agent-js/src/tide
 ### Path B: server agent (Node or Python) through tide-bridge
 
 ```bash
-node sdk/bridge/bridge.mjs --name "Credits bot"   # or: npx tide-bridge (once the package is installed)
+npx @tidewallet/bridge --name "Credits bot"   # or, from a clone of the repository: node sdk/bridge/bridge.mjs --name "Credits bot"
 ```
 
 1. Open the printed link `http://localhost:7417/#k=…` in Chrome.
@@ -92,8 +92,10 @@ claude mcp add tide-wallet -- node /absolute/path/to/sdk/mcp/server.mjs
 For Claude Desktop, put this in `claude_desktop_config.json`:
 
 ```json
-{ "mcpServers": { "tide-wallet": { "command": "node", "args": ["/absolute/path/to/sdk/mcp/server.mjs"], "env": { "TIDE_AGENT_NAME": "llm-buyer" } } } }
+{ "mcpServers": { "tide-wallet": { "command": "npx", "args": ["-y", "@tidewallet/mcp"], "env": { "TIDE_AGENT_NAME": "llm-buyer" } } } }
 ```
+
+From a clone of the repository instead: `"command": "node", "args": ["/absolute/path/to/sdk/mcp/server.mjs"]`.
 
 For the "buy a data feed under $5, explain refusals" scenario, see `examples/llm-agent-mcp/` (README and prompt). The tool descriptions tell the model that a refusal is final: don't retry it or work around it.
 

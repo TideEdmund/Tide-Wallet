@@ -1,12 +1,43 @@
 {
-  "name": "tide-mcp",
+  "name": "@tidewallet/mcp",
   "version": "0.1.0",
-  "description": "MCP server (stdio) with Tide Wallet tools for LLM agents, over tide-bridge. No dependencies. The wallet's rails decide.",
+  "description": "MCP server (stdio) with Tide Wallet tools for LLM agents, over tide-bridge. The wallet's rails decide every payment.",
   "type": "module",
-  "bin": { "tide-mcp": "./server.mjs" },
+  "bin": {
+    "tide-mcp": "./server.mjs"
+  },
   "main": "./server.mjs",
-  "scripts": { "start": "node server.mjs", "test": "node --test test/*.test.js" },
-  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
   "license": "MIT",
-  "private": true
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/TideEdmund/Tide-Wallet.git",
+    "directory": "sdk/mcp"
+  },
+  "homepage": "https://tidewallet.cc/#docs/agents",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "tide-wallet",
+    "ai-agents",
+    "wallet"
+  ],
+  "files": [
+    "server.mjs",
+    "server.json",
+    "README.md"
+  ],
+  "dependencies": {
+    "@tidewallet/agent": "^0.1.0"
+  },
+  "mcpName": "io.github.TideEdmund/tide-wallet"
 }

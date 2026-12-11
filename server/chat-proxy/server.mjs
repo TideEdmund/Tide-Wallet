@@ -10,6 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createPass } from './pass.mjs';
 import { createTideToken } from './tide-token.mjs';
+import { createStats } from './stats.mjs';
 import { createPoints } from './points.mjs';
 import { createTelegram } from './telegram.mjs';
 
@@ -547,6 +548,9 @@ export function createServer(opts = {}) {
   // Tide Pass (pass.mjs): a linked holder keeps chatting after the shared daily budget is spent (a reserve, by tier) and gets a higher per-minute limit
   const pass = opts.pass || createPass(env, { now, fetch: opts.fetch });
   const tide = opts.tide || createTideToken(env, { now, fetch: opts.fetch });
+  // daily counters for the owner's dashboard: route, result, caller kind and named events; no IP, no address, no id
+  const stats = opts.stats || createStats({ dataDir: env.DATA_DIR ? String(env.DATA_DIR) : null, now });
+  const kindOf = o => (!o ? 'other' : /^chrome-extension:\/\//.test(o) ? 'ext' : /^https:\/\/(www\.)?tidewallet\.cc$/.test(o) ? 'site' : 'other');
   // Tide Points (points.mjs): opt-in address link, a ledger of verifiable actions and team awards; never tied to chat messages
   const points = opts.points || createPoints(env, { now });
   // phone alerts (telegram.mjs): decline / stop all from the phone; never approve
@@ -573,6 +577,7 @@ export function createServer(opts = {}) {
       const h = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...(extra || {}) };
       if (okOrigin) { h['access-control-allow-origin'] = origin; h['vary'] = 'Origin'; }
       res.writeHead(code, h); res.end(obj == null ? '' : JSON.stringify(obj));
+      if (req.method !== 'OPTIONS') stats.hit(String(req.url || '').split('?')[0], code, kindOf(origin));
       log(req.method, req.url.split('?')[0], code, (now() - t0) + 'ms', okOrigin ? 'origin ok' : origin ? 'origin refused' : 'no origin');   // no message text
     };
     if (req.url === '/health' && req.method === 'GET') return send(200, { ok: true, model: !!(create || (env.CHAT_API_KEY && env.CHAT_BASE_URL)), fast: !!String(env.CHAT_MODEL_FAST || '').trim() });
@@ -605,6 +610,7 @@ export function createServer(opts = {}) {
       let b; try { b = JSON.parse(Buffer.concat(parts).toString('utf8')); } catch (e) { return send(400, { error: 'bad_json' }); }
       const out = route === '/pass/link' ? await pass.link(b) : route === '/points/link' ? await points.link(b) : route === '/points/claim' ? await points.claim(pp, b) : await pass.vote(ps, b, ptsOf(pp));
       // a counted vote earns points once per poll (to the voting address); the reply carries the new total if the voter linked points
+      if (out.status === 200) stats.event(route === '/pass/link' ? 'pass.link.' + (out.body && out.body.tier || 'none') : route === '/points/link' ? 'points.link' : route === '/points/claim' ? 'points.claim' : 'vote');
       if (route === '/hub/vote' && out.status === 200 && out.voter) { const e = points.earn(out.voter, 'vote', out.body.poll); out.body.earned = e ? e.pts : 0; delete out.voter; }
       log(route, out.status, out.body && (out.body.tier || out.body.level != null && 'level ' + out.body.level || out.body.error) || '');            // tier, level or error code only, never the address
       return send(out.status, out.body);
@@ -684,10 +690,11 @@ export function createServer(opts = {}) {
       line({ t: 'error', error: e instanceof UpstreamError && e.status === 429 ? 'model_busy' : 'upstream_error', message: 'The assistant could not finish the answer.' });
     } finally { freeSlot(); }
     res.end();
+    stats.hit('/chat', 200, kindOf(origin));
     log(req.method, req.url.split('?')[0], 200, (now() - t0) + 'ms', 'stream', 'model ' + pick.tier, okOrigin ? 'origin ok' : 'no origin');   // no message text
   });
   server.budget = () => ({ ...G, active: gl.active, lastMinute: gl.minute.filter(x => now() - x < 60000).length, today: gl.dayCount, released });   // not needed for tests and /health
-  server.telegram = tg;
+  server.telegram = tg; server.stats = stats;
   return server;
 }
 
@@ -743,6 +750,7 @@ export function accToCompletion(acc) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || 8787, host = process.env.HOST || '127.0.0.1';
   const srv = createServer();
+  for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { try { srv.stats.flush(); } catch (e) { /* */ } process.exit(0); });   // keep today's counters on restart
   if (srv.telegram && srv.telegram.live) { srv.telegram.start(); console.log('phone alerts: Telegram bot @' + srv.telegram.bot); }
   srv.listen(port, host, () => console.log('tide chat proxy on http://' + host + ':' + port + ' · model ' + (process.env.CHAT_MODEL || DEFAULT_MODEL) + (process.env.CHAT_MODEL_FAST ? ' · fast ' + process.env.CHAT_MODEL_FAST : '') + ' · key ' + (process.env.CHAT_API_KEY && process.env.CHAT_BASE_URL ? 'set' : 'NOT set (503 on /chat)') + ' · allowed origins: ' + (process.env.ALLOWED_ORIGINS || 'none')));
 }

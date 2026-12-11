@@ -1,13 +1,40 @@
 {
-  "name": "tide-bridge",
+  "name": "@tidewallet/bridge",
   "version": "0.1.0",
   "description": "Local bridge (127.0.0.1) from server-side agents to Tide Wallet through one Chrome tab. Holds no keys; the wallet's rails decide.",
   "type": "module",
-  "bin": { "tide-bridge": "./bridge.mjs" },
+  "bin": {
+    "tide-bridge": "./bridge.mjs"
+  },
   "main": "./bridge.mjs",
-  "files": ["bridge.mjs", "public", "README.md"],
-  "scripts": { "start": "node bridge.mjs", "test": "node --test test/*.test.js", "prepack": "node -e \"import('../agent-js/iife.mjs').then(m=>require('fs').writeFileSync('public/tide-agent.iife.js',m.iifeSource()))\"" },
-  "engines": { "node": ">=20" },
+  "files": [
+    "bridge.mjs",
+    "public",
+    "README.md"
+  ],
+  "scripts": {
+    "start": "node bridge.mjs",
+    "test": "node --test test/*.test.js",
+    "prepack": "node -e \"import('../agent-js/iife.mjs').then(m=>require('fs').writeFileSync('public/tide-agent.iife.js',m.iifeSource()))\""
+  },
+  "engines": {
+    "node": ">=20"
+  },
   "license": "MIT",
-  "private": true
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/TideEdmund/Tide-Wallet.git",
+    "directory": "sdk/bridge"
+  },
+  "homepage": "https://tidewallet.cc/#docs/agents",
+  "keywords": [
+    "tide-wallet",
+    "ai-agents",
+    "wallet",
+    "rails",
+    "bridge"
+  ]
 }

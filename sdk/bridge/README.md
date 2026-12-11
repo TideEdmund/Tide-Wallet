@@ -3,7 +3,8 @@
 Local bridge from server-side agents (Node, Python, MCP, curl) to Tide Wallet through one Chrome tab. It has no dependencies.
 
 ```bash
-node bridge.mjs [--port 7417] [--name "Agent name"] [--token-dir ~/.tide-bridge]
+npx @tidewallet/bridge [--port 7417] [--name "Agent name"] [--token-dir ~/.tide-bridge]
+# from a clone of the repository: node bridge.mjs (same options)
 ```
 
 1. Open the printed link `http://localhost:7417/#k=…` in Chrome.
