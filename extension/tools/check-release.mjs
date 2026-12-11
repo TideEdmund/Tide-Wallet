@@ -28,6 +28,12 @@ try {
   const files = fs.readdirSync(D, { recursive: true }).map(f => f.split(path.sep).join('/')).filter(f => fs.statSync(path.join(D, f)).isFile());
   const text = files.filter(f => /\.(js|html|css|json|md)$/.test(f)).map(f => [f, fs.readFileSync(path.join(D, f), 'utf8')]);
   const js = text.filter(([f]) => f.endsWith('.js'));
+  { // 0.2.9: the real TIDE signature key and the real Robinhood Chain RPCs (build.mjs test hooks TIDE_TEST_PUBKEY / TIDE_TEST_RH_RPC are dev-only)
+    const { TIDE_SIGN_PUBKEY } = await import(new URL('file:///' + path.join(ROOT, 'src/core/pass.js').replace(/\\/g, '/')).href);
+    const bg = (text.find(([f]) => f === 'bg.js') || [])[1] || '', rh = CHAINS.find(c => c.id === 'robinhood');
+    ok('TIDE: the owner\'s public signature key is in the package (not a test key)', /^[0-9a-f]{64}$/.test(TIDE_SIGN_PUBKEY) && bg.includes(TIDE_SIGN_PUBKEY));
+    ok('TIDE: Robinhood Chain RPCs are the real ones', [rh.rpc, ...(rh.rpcFallback || [])].every(u => bg.includes(JSON.stringify(u))));
+  }
   const hits = (re, list = text) => list.filter(([, s]) => re.test(s)).map(([f]) => f);
 
   // 1. test crutches

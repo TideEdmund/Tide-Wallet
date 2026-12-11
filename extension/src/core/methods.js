@@ -6,4 +6,4 @@ export const PANEL_METHODS = new Set(['status', 'getState', 'createVault', 'impo
   'listAgents', 'listTemplates', 'createAgent', 'updateAgent', 'addAllowed', 'pauseAgent', 'resumeAgent', 'killAgent', 'removeAgent', 'stopAllAgents', 'agentReport', 'resetDay', 'startAgents', 'stopAgents',
   'agentPropose', 'agentSwap', 'dryRun', 'simulateAgent', 'listApprovals', 'approve', 'cancel', 'listReceipts',
   'listPlans', 'approvePlan', 'rejectPlan', 'pausePlan', 'resumePlan', 'cancelPlan', 'listOrders', 'approveOrder', 'rejectOrder', 'pauseOrder', 'resumeOrder', 'cancelOrder', 'agentPnl', 'startTradeSession', 'stopTradeSession', 'tradeSessionStatus',
-  'listConnects', 'approveConnect', 'rejectConnect', 'disconnectSite', 'listSites', 'removeSite', 'listContacts', 'saveContact', 'removeContact', 'checkAddress', 'getChainHistory', 'getPass']);
+  'listConnects', 'approveConnect', 'rejectConnect', 'disconnectSite', 'listSites', 'removeSite', 'listContacts', 'saveContact', 'removeContact', 'checkAddress', 'getChainHistory', 'getPass', 'tideCheck']);

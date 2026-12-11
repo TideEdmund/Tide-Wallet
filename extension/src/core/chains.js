@@ -201,6 +201,18 @@ export function addRuntimeToken(chain, raw) {
   if (list.some(x => x.symbol === t.symbol || (x.address && x.address.toLowerCase() === t.address.toLowerCase()))) return false;
   list.push(t); return true;
 }
+// The official TIDE entry: added, or moved to a new signed address (0.2.9; before, a second address was refused and the list kept the old one
+// while the pass read the new one). Only an entry this function made is replaced; a registry token with the same symbol is never touched.
+export function setOfficialToken(chain, raw) {
+  const list = TOKENS[chain], t = normalizeToken(raw); if (!list || !t || !t.address) return false;
+  const i = list.findIndex(x => x.official && x.symbol === t.symbol);
+  if (i >= 0 && list[i].address.toLowerCase() === t.address.toLowerCase()) return true;
+  if (list.some((x, k) => k !== i && (x.symbol === t.symbol || (x.address && x.address.toLowerCase() === t.address.toLowerCase())))) return false;
+  t.official = true;
+  if (i >= 0) list.splice(i, 1, t); else list.push(t);
+  return true;
+}
+export function clearOfficialToken(chain, symbol) { const list = TOKENS[chain], i = list ? list.findIndex(x => x.official && x.symbol === symbol) : -1; if (i >= 0) list.splice(i, 1); return i >= 0; }
 
 // Swap: Uniswap v3 directly (testnets and mainnets with a verified deployment). Addresses are pinned and verified on-chain
 // (tools/check-dex.mjs: router.factory() = quoter.factory() = factory, router.WETH9() = quoter.WETH9() = weth).

@@ -34,7 +34,7 @@ let pass = 0, fail = 0; const ok = (n, c, d) => { if (c) pass++; else fail++; co
     // ---------- menu ----------
     await p.click('[aria-label=Settings]'); await p.waitForSelector('[data-tw=menu]');
     const rows = await p.$$eval('.tw-mrow', r => r.map(x => x.dataset.tw));
-    ok('menu (side panel): Open full screen and Switch to popup are offered', rows.join() === 'menu-notifications,menu-full,menu-popup,menu-contacts,menu-sites,menu-networks,menu-settings,menu-support,menu-about,menu-stop-all,lock', rows);
+    ok('menu (side panel): Open full screen and Switch to popup are offered', rows.join() === 'menu-notifications,menu-full,menu-popup,menu-contacts,menu-sites,menu-phone,menu-networks,menu-settings,menu-support,menu-about,menu-stop-all,lock', rows);
     ok('about row shows the manifest version', (await p.textContent('[data-tw=menu-about]')).includes('Version ' + require('../package.json').version));
     const [tab] = await Promise.all([ctx.waitForEvent('page', { timeout: 10000 }), p.click('[data-tw=menu-full]')]);
     await tab.waitForLoadState(); ok('Open full screen: a tab with the wallet (mode=tab)', /sidepanel\.html\?mode=tab$/.test(tab.url()), tab.url());

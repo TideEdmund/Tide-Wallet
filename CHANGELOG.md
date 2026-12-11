@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.9 — 2026-12-11
+
+- **Only the signed TIDE address counts.** The team signs TIDE's address once, offline (Ed25519; the key never touches the server). The wallet ships the public key and checks the signature before it lists TIDE, marks it *Official* or builds the Pons link. An address without a valid signature (a hacked server, a DNS trick) is shown as *Address not verified*, gets no links and is never listed. `tools/tide-sign.mjs` signs and verifies; the server passes the signature in `/token` and in the Hub feed (`PASS_TOKEN_SIG`).
+- **"Is this TIDE?"** Paste any Robinhood Chain address in Tide Hub: the wallet says whether it is the official TIDE, and flags lookalike names and symbols (T1DE, TIDE with a Greek or Cyrillic letter, "Tide Wallet"…). Read-only; nothing is signed.
+- **Robinhood Chain under load.** When every node of a network fails (overload, rate limits, timeouts), balances show the last known amounts marked *last known* and a notice says which network did not answer and since when, with *Retry*. A network that was never read says the balances are unknown, not zero. Before, a failed batch read showed 0 for every coin. The Tide Pass keeps its last tier, marked stale.
+- **Getting TIDE in.** The TIDE card opens the Pons page of the signed address (Tide Wallet does not connect to Pons: buy with a wallet that does, then send TIDE here). It shows your ETH on Robinhood Chain, what a trade has cost in fees (measured on real Pons trades) and two links taken from Robinhood's documentation: the canonical Arbitrum bridge and Robinhood's list of bridges.
+- **Launch day.** The first time the wallet sees the signed address, the icon shows *NEW* and Tide Hub shows *TIDE is live* once (no price, no "buy"). For ten minutes from then the card warns that an anti-sniper tax can take up to 99% of a buy.
+- Tide Pass: watch-only accounts no longer count toward the tier. The server gives a $ market cap for USDG / USDC / USDT pairs too.
+- Agents: tests now pin that agents cannot use Robinhood Chain, pay in TIDE or swap TIDE by default.
+- Hub feed: `hidden` entries are not served; `below` entries are shown only to older versions.
+- Tests: 312 unit (new: `a3-balances.test.js`, `b9-b10.test.js`, more in `tide.test.js`, `pass.test.js`, `engine.test.js`), server `test-tide.mjs` 10 groups; `e2e-tide.cjs` (18, throwaway signing key); `tools/pass-live.mjs` runs the Tide Pass end to end against real Pons tokens with a local relay (39 checks, nothing bought).
+- Source: tag `v0.2.9`. Package `tide-wallet-0.2.9.zip`, SHA-256 `2311c3aee773ee373ac75583eb36ba55648de83075172b39956f0fc47a74a1a0`.
+
 ## 0.2.8 — 2026-12-10
 
 - **TIDE, ready for launch.** When TIDE's address is known (the one our server announces, or `PASS_TOKEN` in `pass.js`), the wallet adds TIDE to the token list of Robinhood Chain: balance, send and token page work like any other token. Until then nothing changes.

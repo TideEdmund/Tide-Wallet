@@ -704,6 +704,24 @@ test('agent swap: Can swap is off by default -> <chart> NOT_ALLOWED, nothing sig
   assert.ok((await E.getActivity()).some(a => a.swap && a.status === 'refused'));
 });
 
+// 0.2.9 (TIDE launch): an agent never buys, sells or pays TIDE unless the owner adds it on purpose. Robinhood Chain has no official USDC,
+// so agents cannot work there at all; on other networks TIDE is not a network token, and the default swap list is USDC + the native coin.
+test('TIDE and agents: no Robinhood Chain for agents, no TIDE payment, no TIDE swap by default; nothing signed', async () => {
+  const { addRuntimeToken, TIDE: TD } = await import('../src/core/chains.js');
+  const added = addRuntimeToken('robinhood', { ...TD, address: '0x' + '7e'.repeat(20) });
+  try {
+    const { E, net, id } = await withAgent({ canSwap: true });
+    const rh = await E.createAgent({ name: 'rh', dailyLine: 50, approveAbove: 20, chains: ['robinhood'] });
+    assert.ok(!rh.ok && !rh.id, 'an agent on Robinhood Chain is refused: ' + JSON.stringify(rh));
+    assert.equal((await pay(E, id, { asset: 'TIDE' })).code, 'BAD_ARG', 'agents pay in USDC only');
+    assert.equal((await pay(E, id, { chain: 'robinhood', asset: 'TIDE' })).verdict === 'allowed', false);
+    const s1 = await sw(E, id, { to: 'TIDE' }); assert.notEqual(s1.verdict, 'allowed', JSON.stringify(s1));
+    const s2 = await sw(E, id, { chain: 'robinhood', from: 'ETH', to: 'TIDE' }); assert.notEqual(s2.verdict, 'allowed', JSON.stringify(s2));
+    assert.deepEqual((await E.listAgents())[0].swapTokens, [], 'default swap list: USDC + native only');
+    assert.equal(net.sent.length, 0, 'nothing signed');
+  } finally { if (added) TOKENS.robinhood.splice(TOKENS.robinhood.findIndex(t => t.symbol === 'TIDE'), 1); }
+});
+
 test('agent swap: token outside the swap list -> TOKEN_NOT_ALLOWED; list is checked on save', async () => {
   const { E, net, id } = await withAgent({ canSwap: true });
   assert.equal((await E.updateAgent(id, { swapTokens: ['DOGE'] })).code, 'BAD_ARG');
@@ -1020,6 +1038,23 @@ test('v2 rpc failover in the engine: balances load through the backup, rpcStatus
   const b = await T.E.getBalances(); assert.deepEqual(b.errors.filter(e => e.chain === 'base-sepolia' || e.chain === 'sepolia'), []); assert.equal(b.assets.filter(a => a.symbol === 'ETH' && (a.chain === 'base-sepolia' || a.chain === 'sepolia')).length, 2);
   const st = T.E.rpcStatus(); assert.deepEqual(st.slice(0, 2).map(s => s.active), [1, 1]); assert.deepEqual(st[0].urls, [CHAINS[0].rpc, CHAINS[0].rpcFallback[0]]);
   assert.equal(T.E.listChains().find(c => c.id === CHAINS[0].id).rpcFallback[0], CHAINS[0].rpcFallback[0]);
+});
+
+// A3 (0.2.9, TIDE launch day): a network whose RPCs are both down must not make its coins look like 0
+test('A3 balances: network down after a read -> last known balances marked stale + an error; never read -> "unknown, not zero"', async () => {
+  let down = false; const T0 = await setup();
+  const rpc = c => (down && c.id === 'base-sepolia' ? new Proxy({}, { get: () => async () => { throw new Error('Base Sepolia: no RPC answered (fetch failed)'); } }) : T0.rpc(c));
+  const E = createEngine({ store: mem(), session: mem(), rpc, now: () => T0.clock.get(), kdfIterations: 1000 });
+  await E.importVault(PHRASE, PW); fund(T0.net, 'base-sepolia', ADDR0, 0.5, 42);
+  let b = await E.getBalances(); assert.equal(b.errors.length, 0); assert.ok(b.assets.some(a => a.chain === 'base-sepolia' && a.symbol === 'USDC' && a.balance === 42 && !a.stale));
+  down = true; T0.clock.add(60000);
+  b = await E.getBalances();
+  const u = b.assets.find(a => a.chain === 'base-sepolia' && a.symbol === 'USDC'); assert.ok(u, 'the coin is still listed'); assert.equal(u.balance, 42); assert.equal(u.stale, true);
+  const e = b.errors.find(x => x.chain === 'base-sepolia'); assert.ok(e && e.stale, JSON.stringify(b.errors)); assert.match(e.message, /did not answer: balances from \d\d:\d\d UTC shown/);
+  assert.ok(b.totalUsd >= 42, 'the total keeps the last known stablecoins');
+  const E2 = createEngine({ store: mem(), session: mem(), rpc, now: () => T0.clock.get(), kdfIterations: 1000 }); await E2.importVault(PHRASE, PW);
+  const b2 = await E2.getBalances(); const e2 = b2.errors.find(x => x.chain === 'base-sepolia');
+  assert.ok(e2 && e2.down, 'no earlier read: an error'); assert.match(e2.message, /unknown, not zero/); assert.equal(b2.assets.some(a => a.chain === 'base-sepolia'), false);
 });
 
 // ---------- sites: the owner's allowed list (for bridge registration in bg.js) ----------

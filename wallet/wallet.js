@@ -1564,7 +1564,8 @@
         refreshing = true; refBtn.classList.add('is-spin'); refBtn.setAttribute('aria-busy', 'true');
         Promise.all([loadBal(), loadPrices()]).then(function () {
           refreshing = false; refBtn.classList.remove('is-spin'); refBtn.removeAttribute('aria-busy');
-          if (manual) { if (S.balErr) toast(S.balErr); else { toast('Balances updated'); say('Balances updated'); } }
+          var downs = S.bal && (S.bal.errors || []).filter(function (e) { return e && e.chain && !e.loading; });   // A3: never "updated" when a network did not answer
+          if (manual) { if (S.balErr) toast(S.balErr); else if (downs && downs.length) { var dm = downs.map(function (e) { return chainName(e.chain); }).join(', ') + ' did not answer'; toast(dm); say(dm); } else { toast('Balances updated'); say('Balances updated'); } }
         });
       }
       var refBtn = ibtn('refresh', 'Refresh balances', function () { refreshBal(true); }, 'is-sm tw-bal-ref');
@@ -1653,16 +1654,26 @@
       var sw = switchEl('Hide zero', S.hideZero, function (on) { S.hideZero = on; draw(); });
       var inp = h('input', { type: 'search', placeholder: 'Search tokens', 'aria-label': 'Search tokens', value: S.q });
       inp.addEventListener('input', function () { S.q = inp.value; draw(); });
+      function netDownEl(ids) {                                              // A3: which networks did not answer, and a retry
+        var dn = {}; (S.bal.errors || []).forEach(function (e) { if (e && e.chain) dn[e.chain] = e; });
+        return h('div', { class: 'tw-net-down', role: 'status', 'data-tw': 'bal-net-err' }, [
+          h('span', { class: 'tw-li-main' }, ids.map(function (id) { return h('small', { text: dn[id].message }); })),
+          h('button', { type: 'button', class: 'tw-btn is-small is-ghost', 'data-tw': 'bal-retry', text: 'Retry', onclick: function () { loadBal(); } })]);
+      }
       function draw() {
         if (S.balErr && !S.bal) { listBox.replaceChildren(errBox(S.balErr, function () { S.balErr = null; draw(); loadBal(); })); return; }
         if (!S.bal) { listBox.replaceChildren(skel(4)); return; }
         var rows = S.bal.assets.slice();
-        if (!S.hideZero) chains.forEach(function (c) { if (!liveChain(c.id)) return; (S.tokens[c.id] || []).forEach(function (t) { if (!rows.some(function (r) { return r.chain === c.id && r.symbol === t.symbol; })) rows.push({ chain: c.id, chainName: c.name, symbol: t.symbol, balance: 0, usd: 0 }); }); });
-        rows = rows.map(function (r) { var pi = priceInfo(r.chain, r.symbol); return { chain: r.chain, chainName: r.chainName, symbol: r.symbol, balance: r.balance, pi: pi, usd: pi ? r.balance * pi.usd : null }; });
+        // A3: a network that did not answer is never filled with zero rows (its coins are unknown, not 0); its last known rows are marked
+        var downNet = {}; (S.bal.errors || []).forEach(function (e) { if (e && e.chain && !e.loading) downNet[e.chain] = e; });
+        if (!S.hideZero) chains.forEach(function (c) { if (!liveChain(c.id) || downNet[c.id]) return; (S.tokens[c.id] || []).forEach(function (t) { if (!rows.some(function (r) { return r.chain === c.id && r.symbol === t.symbol; })) rows.push({ chain: c.id, chainName: c.name, symbol: t.symbol, balance: 0, usd: 0 }); }); });
+        rows = rows.map(function (r) { var pi = priceInfo(r.chain, r.symbol); return { chain: r.chain, chainName: r.chainName, symbol: r.symbol, balance: r.balance, pi: pi, usd: pi ? r.balance * pi.usd : null, stale: !!r.stale }; });
         var q = S.q.trim().toLowerCase();
         rows = rows.filter(function (r) { return (S.chain === 'all' || r.chain === S.chain) && (!q || r.symbol.toLowerCase().indexOf(q) >= 0 || r.chainName.toLowerCase().indexOf(q) >= 0); });
         if (!rows.length) {
           if (q) { listBox.replaceChildren(empty('No tokens match “' + S.q.trim() + '”.')); return; }
+          var dn = Object.keys(downNet).filter(function (id) { return S.chain === 'all' || id === S.chain; });   // A3: "nothing here" would be a lie
+          if (dn.length) { listBox.replaceChildren(netDownEl(dn)); return; }
           if (!REALMODE) { listBox.replaceChildren(empty('Nothing on this network yet.', 'Bridge some in', function () { go('bridge'); })); return; }
           var none = !S.bal.assets.length;
           listBox.replaceChildren(emptyBox('empty-coins', 'drop', none ? 'No test coins yet' : 'Nothing on ' + chainName(S.chain) + ' yet',
@@ -1678,13 +1689,15 @@
           var ul = h('ul', { class: 'tw-list' });
           g.forEach(function (r) {
             ul.appendChild(h('li', {}, h('button', { type: 'button', class: 'tw-li', 'data-tw': 'token', 'data-chain': r.chain, 'data-sym': r.symbol, 'aria-label': r.symbol + ' on ' + c.name + ': ' + (S.hideBal ? 'balance hidden' : amt(r.balance) + ', ' + (r.usd == null ? 'no price' : usd(r.usd))) + '. Open token page', onclick: function () { openToken(r.chain, r.symbol); } }, [
-              tcoin(r.symbol, r.chain), h('span', { class: 'tw-li-main' }, [h('b', { text: r.symbol }), h('small', { class: 'tw-tprice', 'data-tw': 'tok-price', title: r.pi ? priceSrc(r.pi) : (c.testnet === false ? 'No price for this coin' : 'No price for this test coin') }, r.pi ? [h('span', { class: 'tw-mono', text: usdP(r.pi.usd) }), r.pi.ch24 != null ? chgEl(null, r.pi.ch24) : null] : [h('span', { text: c.name + ' · no price' })])]),
+              tcoin(r.symbol, r.chain), h('span', { class: 'tw-li-main' }, [h('b', {}, [r.symbol, r.chain === 'robinhood' && r.symbol === 'TIDE' ? h('span', { class: 'tw-tag', 'data-tw': 'tok-official', text: 'Official' }) : null, r.stale ? h('span', { class: 'tw-tag is-stale', 'data-tw': 'tok-stale', title: 'The network did not answer: last known balance', text: 'last known' }) : null]), h('small', { class: 'tw-tprice', 'data-tw': 'tok-price', title: r.pi ? priceSrc(r.pi) : (c.testnet === false ? 'No price for this coin' : 'No price for this test coin') }, r.pi ? [h('span', { class: 'tw-mono', text: usdP(r.pi.usd) }), r.pi.ch24 != null ? chgEl(null, r.pi.ch24) : null] : [h('span', { text: c.name + ' · no price' })])]),
               h('span', { class: 'tw-li-end' }, [h('span', { class: 'tw-mono', 'data-tw': 'tok-bal', text: S.hideBal ? MASK : amt(r.balance) }), h('small', { 'data-tw': 'tok-usd', text: S.hideBal ? '$' + MASK : r.usd == null ? '—' : usd(r.usd) })])
             ])));
           });
           out.appendChild(ul);
         });
         // ui6: no price source line under the list; the price source is in the tooltip (title) of each price
+        var downs = Object.keys(downNet).filter(function (id) { return S.chain === 'all' || id === S.chain; });
+        if (downs.length) out.insertBefore(netDownEl(downs), out.firstChild);
         listBox.replaceChildren(out);
       }
       draw();
@@ -1765,7 +1778,7 @@
       var hd = h('div', { class: 'tw-head tw-tk-head' }, [ibtn('back', 'Back', function () { back(); }), hCoin, hTitle, demoChip()]);
       function drawHead() {
         var t = tok(); hCoin.replaceChildren(tcoin(sym, chain, false, t.logo || null));
-        rc(hTitle, h('h2', { 'data-tw': 'tk-sym' }, [h('span', { text: sym }), t.verified === true ? h('i', { class: 'tw-tk-ver', 'data-tw': 'tk-verified', role: 'img', 'aria-label': 'Verified: on the checked token list', title: 'On Tide Wallet\'s checked token list' }, icon('check')) : null]),
+        rc(hTitle, h('h2', { 'data-tw': 'tk-sym' }, [h('span', { text: sym }), t.official === true ? h('span', { class: 'tw-tag is-fill', 'data-tw': 'tk-official', text: 'Official' }) : null, t.verified === true ? h('i', { class: 'tw-tk-ver', 'data-tw': 'tk-verified', role: 'img', 'aria-label': 'Verified: on the checked token list', title: 'On Tide Wallet\'s checked token list' }, icon('check')) : null]),
           h('small', { 'data-tw': 'tk-name', text: (t.name && t.name !== sym && t.name !== chainName(chain) ? t.name + ' · ' : '') + chainName(chain) }));
       }
       // price block: big USD price, 24 h change and "as of"
@@ -1830,6 +1843,7 @@
       function drawTrust() {
         var t = tok(), line, sub, cls;
         if (t.native) { line = 'Native coin of ' + chainName(chain); sub = 'Pays the network fees on ' + chainName(chain) + '.'; cls = 'is-native'; }
+        else if (t.official === true) { line = 'Official TIDE · address signed by the Tide Wallet team'; sub = 'The wallet checked the team’s signature of this address. Any other token called TIDE is not ours.'; cls = 'is-ok'; }
         else if (t.verified === true) { line = 'Verified · on Tide Wallet’s checked token list'; sub = isNx(chain) ? 'Address pinned from the issuer’s official list.' : 'Contract address checked by the wallet’s tools.'; cls = 'is-ok'; }
         else { line = REALMODE ? 'Sample token added by the demo' : 'Sample token (demo)'; sub = 'Not on the checked token list.'; cls = 'is-plain'; }
         rc(trustBox, h('h3', { class: 'tw-k tw-tk-h', text: 'Security and trust' }), h('div', { class: 'tw-tk-card tw-tk-trust ' + cls, 'data-tw': 'tk-trust' }, [h('i', { 'aria-hidden': 'true' }, icon(t.native ? 'layers' : t.verified === true ? 'check' : 'info')), h('span', { class: 'tw-li-main' }, [h('b', { text: line }), h('small', { text: sub })])]));
@@ -3766,13 +3780,23 @@
       var v = h('section', { class: 'tw-view', 'aria-label': 'Tide Hub' });
       // ---------- TIDE: the token's own card (address, stage, curve progress). Data: hubApi.tide() -> our server's /token. Absent in the site demo. ----------
       var TIDEAPI = hubApi && typeof hubApi.tide === 'function', tideBox = h('div', { 'data-tw': 'hub-tide' }), TD = null;
-      var tnum = function (n, d) { if (n == null || !isFinite(n)) return '—'; var a = Math.abs(n); if (a >= 1e9) return (n / 1e9).toFixed(2) + 'B'; if (a >= 1e6) return (n / 1e6).toFixed(2) + 'M'; if (a >= 1e3) return (n / 1e3).toFixed(1) + 'K'; if (a >= 1) return n.toFixed(d == null ? 2 : d); if (a === 0) return '0'; return n.toFixed(Math.min(18, 2 - Math.floor(Math.log10(a)))); };
-      function loadTide() { if (!TIDEAPI) return Promise.resolve(); return hubApi.tide().then(function (r) { TD = r && r.ok ? r : TD; }, function () {}); }
+      var tnum = function (n, d) { if (n == null || !isFinite(n)) return '—'; var a = Math.abs(n); if (a >= 1e9) return (n / 1e9).toFixed(2) + 'B'; if (a >= 1e6) return (n / 1e6).toFixed(2) + 'M'; if (a >= 1e3) return (n / 1e3).toFixed(1) + 'K'; if (a >= 1) return n.toFixed(d == null ? 2 : d); if (a === 0) return '0'; if (a < 0.0001) return '< 0.0001'; return n.toFixed(Math.min(18, 2 - Math.floor(Math.log10(a)))); };
+      // B9: tideLive = { at, seen } from bg (first time this wallet verified the live address). Shown once: the Hub marks it seen when it draws the banner.
+      var TL = null, TL_FRESH_MS = 10 * 60000, tlShown = false;
+      function loadTide() { if (!TIDEAPI) return Promise.resolve(); return hubApi.tide().then(function (r) { TD = r && r.ok ? r : TD; }, function () {})
+        .then(function () { return typeof hubApi.state === 'function' ? hubApi.state().then(function (r) { if (r && r.ok) TL = r.tideLive || null; }, function () {}) : null; }); }
       function drawTide() {
         if (!TIDEAPI || !TD) { tideBox.replaceChildren(); return; }
         var head1 = h('div', { class: 'tw-pass-head' }, [h('span', { class: 'tw-k', text: 'TIDE' }), h('span', { style: 'flex:1' }), h('span', { class: 'tw-mono tw-muted', text: 'Robinhood Chain · Pons' })]);
+        if (TD.status === 'unverified') {                                   // 0.2.9: the server sent an address without the team's offline signature
+          rc(tideBox, h('div', { class: 'tw-pass tw-tide is-bad', 'data-tw': 'tide-unverified', role: 'alert' }, [head1,
+            h('b', { text: 'Address not verified' }),
+            h('p', { text: 'Our server sent a TIDE address that is not signed by the Tide Wallet team. The wallet does not use it. Do not buy or send anything to it until this card shows the official address again.' }),
+            h('p', { class: 'tw-mono tw-muted tw-tide-raw', text: TD.token })]), tideCheckBox());
+          return;
+        }
         if (TD.status !== 'live') {
-          rc(tideBox, h('div', { class: 'tw-pass is-soon', 'data-tw': 'tide-soon' }, [head1, h('p', { class: 'tw-muted', text: 'Not launched yet. The contract address will appear here and on tidewallet.cc at the same moment. Any other address is not ours.' })]));
+          rc(tideBox, h('div', { class: 'tw-pass is-soon', 'data-tw': 'tide-soon' }, [head1, h('p', { class: 'tw-muted', text: 'Not launched yet. The contract address will appear here and on tidewallet.cc at the same moment. Any other address is not ours.' })]), tideCheckBox());
           return;
         }
         var q = TD.quote || 'ETH', stageTxt = TD.stage === 'curve' ? 'On the bonding curve' : TD.stage === 'graduating' ? 'Curve complete · moving to Uniswap v4' : TD.stage === 'pool' ? 'Trading on Uniswap v4' : 'Live';
@@ -3789,8 +3813,65 @@
         rows.push(h('div', { class: 'tw-tide-links' }, [
           h('a', { class: 'tw-btn is-small is-main', href: TD.links.pons, target: '_blank', rel: 'noopener noreferrer', 'data-tw': 'tide-pons', text: 'Open on Pons' }),
           h('a', { class: 'tw-btn is-small is-ghost', href: TD.links.explorer, target: '_blank', rel: 'noopener noreferrer', 'data-tw': 'tide-scan', text: 'Contract' })]));
-        rows.push(h('p', { class: 'tw-muted tw-tide-note', text: 'A new launch: the price can move fast and go to zero. 1% Pons fee per trade plus any creator tax. Not financial advice.' + (TD.stale ? ' Last known data.' : '') }));
-        rc(tideBox, h('div', { class: 'tw-pass tw-tide', 'data-tw': 'tide-card', 'data-stage': TD.stage }, rows));
+        // Tide Wallet has no window.ethereum, so it cannot connect to Pons: TIDE is bought with another wallet and sent here (0.2.9, owner's choice: link out, no in-wallet buy)
+        var tw = curWallet(), ta = tw && ADDR_RE.test(tw.address) ? tw.address : '';
+        if (ta) rows.push(h('div', { class: 'tw-tide-recv', 'data-tw': 'tide-recv' }, [
+          h('b', { text: 'Getting TIDE into Tide Wallet' }),
+          h('p', { class: 'tw-muted', text: 'Tide Wallet does not connect to Pons. Buy there with a wallet that does, then send TIDE to this account on Robinhood Chain. Fees on Robinhood Chain are paid in ETH on that network.' }),
+          h('div', { class: 'tw-tide-addr' }, [h('span', { class: 'tw-mono', 'data-tw': 'tide-recv-addr', title: ta, text: short(ta) }), copyBtn(ta, 'Address')]),
+          tideGas()]));
+        var tax = TD.creatorTaxBps != null ? (TD.creatorTaxBps ? ' plus a ' + +(TD.creatorTaxBps / 100).toFixed(2) + '% creator tax' : ', no creator tax') : ' plus any creator tax';
+        rows.push(h('p', { class: 'tw-muted tw-tide-note', 'data-tw': 'tide-note', text: 'A new launch: the price can move fast and go to zero. 1% Pons fee per trade' + tax + '. In the first seconds after launch an anti-sniper tax can take up to 99% of a buy: wait a minute. Check the contract address above before you buy. Not financial advice.' + (TD.stale ? ' Last known data.' : '') }));
+        // B8: the wallet's first sight of the live address is never before the launch, so "minutes ago" here errs on the safe side
+        if (TL && Date.now() - TL.at < TL_FRESH_MS) rows.splice(3, 0, h('p', { class: 'tw-tide-fresh', role: 'alert', 'data-tw': 'tide-fresh', text: 'Launched minutes ago. Right after launch an anti-sniper tax can take up to 99% of a buy. Waiting a few minutes costs nothing.' }));
+        head1.insertBefore(h('span', { class: 'tw-tag is-fill', 'data-tw': 'tide-official', title: 'Address signed by the Tide Wallet team and checked by this wallet', text: 'Official' }), head1.children[1]);
+        var news = null;
+        if (TL && (!TL.seen || tlShown)) {                                   // B9: once; stays for this visit of the Hub
+          news = h('div', { class: 'tw-tide-live', role: 'status', 'data-tw': 'tide-live' }, [h('b', { text: 'TIDE is live' }),
+            h('small', { text: 'The official address, signed by the Tide Wallet team, is in the card below. Any other address is not ours.' })]);
+          if (!tlShown) { tlShown = true; if (typeof hubApi.tideLiveSeen === 'function') hubApi.tideLiveSeen(); }
+        }
+        rc(tideBox, news, h('div', { class: 'tw-pass tw-tide', 'data-tw': 'tide-card', 'data-stage': TD.stage }, rows), tideCheckBox());
+      }
+      // A4 (0.2.9): fees on Robinhood Chain are paid in ETH on that network. Measured on real Pons trades (11.12.2026, gas price ~0.02 gwei):
+      // a curve buy ~133k gas, a pool buy ~248k gas, median fee about 0.000003–0.000005 ETH, the most expensive seen 0.00012 ETH.
+      // Links: only Robinhood's own docs page and the canonical bridge it names (lookalike "Robinhood bridge" sites exist).
+      var RH_BRIDGE_DOCS = 'https://docs.robinhood.com/chain/bridging', RH_BRIDGE = 'https://portal.arbitrum.io/bridge?destinationChain=robinhood-chain&sourceChain=ethereum', RH_FEE_ENOUGH = 0.0002;
+      function tideGas() {
+        var a = S.bal && (S.bal.assets || []).filter(function (x) { return x.chain === 'robinhood' && x.symbol === 'ETH'; })[0];
+        var down = S.bal && (S.bal.errors || []).some(function (e) { return e && e.chain === 'robinhood'; });
+        var eth = a ? a.balance : S.bal && !down ? 0 : null, low = eth != null && eth < RH_FEE_ENOUGH;
+        return h('div', { class: 'tw-tide-gas' + (low ? ' is-low' : ''), 'data-tw': 'tide-gas', 'data-low': low ? 'true' : 'false' }, [
+          h('small', { 'data-tw': 'tide-gas-bal', text: eth == null ? 'ETH on Robinhood Chain: not known right now.' : 'ETH on Robinhood Chain: ' + (S.hideBal ? MASK : amt(eth)) + (low ? ' · not enough for fees yet' : ' · enough for fees') }),
+          h('small', { class: 'tw-muted', text: 'One trade on Pons has cost about 0.000005 ETH in fees (up to 0.0001 ETH when busy); 0.001 ETH covers many. Bring ETH with the canonical Arbitrum bridge (about 10 minutes from Ethereum) or another route on Robinhood’s list. Lookalike bridge sites exist: use these links.' }),
+          h('div', { class: 'tw-tide-links' }, [
+            h('a', { class: 'tw-btn is-small is-ghost', href: RH_BRIDGE, target: '_blank', rel: 'noopener noreferrer', 'data-tw': 'tide-bridge', text: 'Arbitrum bridge' }),
+            h('a', { class: 'tw-btn is-small is-ghost', href: RH_BRIDGE_DOCS, target: '_blank', rel: 'noopener noreferrer', 'data-tw': 'tide-bridge-docs', text: 'Robinhood’s bridge list' })])]);
+      }
+      // "Is this TIDE?": paste a Robinhood Chain address -> official / imitation (symbol or name like TIDE) / another token. Engine: api.tideCheck.
+      var TCHK = typeof api.tideCheck === 'function', tcIn = null, tcOut = null;
+      function tideCheckBox() {
+        if (!TCHK) return null;
+        tcIn = tcIn || h('input', { class: 'tw-in tw-mono', type: 'text', 'data-tw': 'tide-check-in', placeholder: '0x… token address', 'aria-label': 'Token address on Robinhood Chain', spellcheck: 'false', autocomplete: 'off', maxlength: '64' });
+        tcOut = tcOut || h('p', { class: 'tw-tide-res', 'data-tw': 'tide-check-out', 'aria-live': 'polite' });
+        var go = h('button', { type: 'button', class: 'tw-btn is-small', 'data-tw': 'tide-check-go', text: 'Check' });
+        function say(kind, txt) { tcOut.className = 'tw-tide-res is-' + kind; tcOut.setAttribute('data-kind', kind); tcOut.textContent = txt; }
+        function run1() {
+          var a = String(tcIn.value || '').trim(); if (!ADDR_RE.test(a)) { say('bad', 'Paste a 0x address (42 characters).'); return; }
+          go.disabled = true; say('wait', 'Checking…');
+          Promise.resolve(api.tideCheck(a)).then(function (r) {
+            if (!r || !r.ok) { say('bad', (r && r.message) || 'Could not check this address.'); return; }
+            var nm = [r.symbol, r.name && r.name !== r.symbol ? r.name : null].filter(Boolean).join(' · ');
+            if (r.official) say('ok', 'This is the official TIDE.');
+            else if (!r.live) say(r.lookalike === false ? 'plain' : 'bad', 'Not the official TIDE: this wallet has no signed TIDE address yet (not launched, or not verified), so no token called TIDE can be trusted now.' + (nm ? ' This one calls itself ' + nm + '.' : ''));
+            else if (r.lookalike) say('bad', 'Not the official TIDE. It calls itself ' + nm + ' to look like it. Do not buy it.');
+            else if (r.contract === false) say('bad', 'Not the official TIDE. There is no token contract at this address on Robinhood Chain.');
+            else if (r.rpc === false) say('bad', 'Not the official TIDE. (Robinhood Chain did not answer, so its name is unknown.)');
+            else say('plain', 'Not TIDE.' + (nm ? ' This token is ' + nm + '.' : ''));
+          }, function () { say('bad', 'Could not check this address.'); }).then(function () { go.disabled = false; });
+        }
+        go.onclick = run1; tcIn.onkeydown = function (e) { if (e.key === 'Enter') run1(); };
+        return h('div', { class: 'tw-tide-check', 'data-tw': 'tide-check' }, [h('b', { text: 'Is this TIDE?' }), h('small', { class: 'tw-muted', text: 'Paste a token address from Robinhood Chain. Fake tokens copy the name; only the address tells.' }), h('div', { class: 'tw-tide-check-row' }, [tcIn, go]), tcOut]);
       }
       var passBox = h('div', { 'data-tw': 'hub-pass' }), ptsBox = h('div', { 'data-tw': 'hub-points' }), themeBox = h('div', { 'data-tw': 'hub-themes' }), pollBox = h('div', { 'data-tw': 'hub-polls' }), feedBox = h('div', { 'data-tw': 'hub-feed' });
       var refresh = ibtn('refresh', 'Refresh', function () { run(refresh, function () { return Promise.all([loadTide(), loadPass(true), loadHub(true), loadPts()]); }, function () { drawAll(); toast('Hub updated'); }); }, 'is-sm');
@@ -3934,7 +4015,7 @@
       function drawAll() { drawTide(); drawPass(); drawPoints(); drawThemes(); drawPolls(); drawFeed(); }
       add(v, [head('Tide Hub', ['home']), tideBox, passBox, ptsBox, themeBox, pollBox, feedBox, h('p', { class: 'tw-muted tw-mnote', text: 'The pass and Tide Points unlock product features only: no payouts, no yield, no fee share. ' })]);
       drawAll(); loadTide().then(drawAll); loadPass(false).then(drawAll); loadHub(false).then(drawAll); loadPts().then(drawAll);
-      S.onData = function (k) { if (k === 'pass' || k === 'hub') drawAll(); };
+      S.onData = function (k) { if (k === 'pass' || k === 'hub') drawAll(); if (k === 'bal') { var g = v.querySelector('[data-tw=tide-gas]'); if (g) g.replaceWith(tideGas()); } };   // A4: the ETH line follows balances, without redrawing the Hub
       return v;
     }
 

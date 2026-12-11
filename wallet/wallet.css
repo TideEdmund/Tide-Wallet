@@ -1693,7 +1693,34 @@ a.tw-btn svg { width: 15px; height: 15px; }
 .tw-tide-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #2a97b8, #7fe3ff); }
 .tw-tide-links { display: flex; flex-wrap: wrap; gap: 8px; }
 .tw-tide-note { font-size: 11.5px; }
+.tw-tide-recv { display: grid; gap: 4px; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, currentColor 5%, transparent); }
+.tw-tide-recv p { margin: 0; font-size: 12px; }
 
 /* remove mark in removable chips (allowed APIs): its own gap, never glued to the host name */
 .tw-chip-x { display: inline-block; margin-left: 7px; font-size: 1.05em; line-height: 1; opacity: .7; }
 .tw-chip:hover .tw-chip-x, .tw-chip:focus-visible .tw-chip-x { opacity: 1; }
+/* TIDE: unverified address, "Is this TIDE?" check (0.2.9) */
+.tw-tide.is-bad { border-color: var(--tw-bad, #ff6b6b); }
+.tw-tide.is-bad > b { color: var(--tw-bad, #ff6b6b); }
+.tw-tide-check { display: grid; gap: 6px; margin-top: 10px; padding: 12px; border-radius: 12px; border: 1px solid color-mix(in srgb, currentColor 14%, transparent); }
+.tw-tide-check-row { display: flex; gap: 8px; }
+.tw-tide-check-row .tw-in { flex: 1; min-width: 0; }
+.tw-tide-res { margin: 0; font-size: 12.5px; }
+.tw-tide-res:empty { display: none; }
+.tw-tide-res.is-ok { color: var(--tw-live); }
+.tw-tide-res.is-bad { color: var(--tw-bad, #ff6b6b); }
+.tw-tide.is-bad > * { min-width: 0; }
+.tw-tide.is-bad p { overflow-wrap: anywhere; }
+.tw-tide-raw { word-break: break-all; font-size: 11.5px; }
+/* A3: a network did not answer (balances unknown or last known) */
+.tw-net-down { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(255, 138, 128, .35); background: var(--tw-bad-bg); }
+.tw-net-down small { display: block; color: var(--tw-bad); font-size: 12px; }
+.tw-tag.is-stale { border-color: rgba(255, 138, 128, .55); color: var(--tw-bad); text-transform: none; letter-spacing: 0; }
+/* A4: ETH for fees on Robinhood Chain */
+.tw-tide-gas { display: grid; gap: 6px; margin-top: 6px; padding-top: 8px; border-top: 1px solid color-mix(in srgb, currentColor 10%, transparent); }
+.tw-tide-gas small { font-size: 12px; }
+.tw-tide-gas.is-low [data-tw=tide-gas-bal] { color: var(--tw-bad); }
+/* B9: one-time "TIDE is live"; B8: just launched */
+.tw-tide-live { display: grid; gap: 4px; margin-bottom: 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--tw-live) 45%, transparent); background: color-mix(in srgb, var(--tw-live) 12%, transparent); }
+.tw-tide-live small { font-size: 12px; opacity: .85; }
+.tw-tide-fresh { margin: 6px 0; padding: 8px 10px; border-radius: 10px; font-size: 12.5px; color: var(--tw-bad); background: color-mix(in srgb, var(--tw-bad) 12%, transparent); }

@@ -3,7 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { recoverMessageAddress } from 'viem';
 import { createEngine } from '../src/core/engine.js';
-import { TIERS, BASE_PERKS, perksOf, tierOf, proofMessage, PASS_TOKEN, PASS_CHAIN } from '../src/core/pass.js';
+import { TIERS, BASE_PERKS, perksOf, tierOf, proofMessage, PASS_TOKEN, PASS_CHAIN, tideSigMessage } from '../src/core/pass.js';
+import { ed25519 } from '@noble/curves/ed25519';
 import { PANEL_METHODS } from '../src/core/methods.js';
 
 const PHRASE = 'test test test test test test test test test test test junk';
@@ -28,10 +29,12 @@ function tideNet() {
 }
 async function eng(o = {}) {
   const { net, rpc } = tideNet(); let t = Date.parse('2026-12-08T12:00:00Z');
-  const E = createEngine({ store: mem(), session: mem(), rpc, nonevm: {}, kdfIterations: 1000, now: () => t, ...(o.noToken ? {} : { passToken: 'token' in o ? o.token : TOKEN }) });
+  const E = createEngine({ store: mem(), session: mem(), rpc, nonevm: {}, kdfIterations: 1000, now: () => t, ...(o.noToken ? {} : { passToken: 'token' in o ? o.token : TOKEN }), tidePubKey: SIGN.pub });
   await E.ready; await E.importVault(PHRASE, PW);
   return { E, net, tick: ms => { t += ms; } };
 }
+// the owner's offline key, a test copy: the feed address counts only when signed (pass.js verifyTideSig)
+const SIGN = (() => { const k = ed25519.utils.randomPrivateKey(), hx = b => Buffer.from(b).toString('hex'); const f = a => hx(ed25519.sign(new TextEncoder().encode(tideSigMessage(a)), k)); f.pub = hx(ed25519.getPublicKey(k)); return f; })();
 const tok = n => BigInt(Math.round(n * 1e6)) * 10n ** 12n;   // n TIDE -> raw
 
 test('pass.js: thresholds, perks only add, the token is not live yet', () => {
@@ -88,7 +91,19 @@ test('_setPassToken (bg.js, from the server feed): only while pass.js has no tok
   const s = await eng({ noToken: true });                               // no opts.passToken: PASS_TOKEN (null) applies
   assert.equal((await s.E.getPass()).status, 'soon');
   assert.equal((await s.E._setPassToken('not an address')).ok, false);
-  assert.equal((await s.E._setPassToken(TOKEN)).ok, true);
+  assert.equal((await s.E._setPassToken(TOKEN)).code, 'BAD_SIG', '0.2.9: no signature, no token');
+  assert.equal((await s.E.getPass()).status, 'soon');
+  assert.equal((await s.E._setPassToken(TOKEN, SIGN(TOKEN))).ok, true);
   s.net.bal[ADDR0.toLowerCase()] = tok(100000);
   const p = await s.E.getPass(); assert.equal(p.status, 'ok'); assert.equal(p.tier, 'ripple');
+});
+
+test('A2 (0.2.9): a watch-only address never counts toward the tier, even when it holds a lot of TIDE', async () => {
+  const { E, net } = await eng();
+  const WHALE = '0x' + 'c1'.repeat(20);
+  const w = await E.importAccount({ kind: 'watch', address: WHALE, name: 'Whale' }); assert.ok(w.ok || w.id, JSON.stringify(w));
+  net.bal[WHALE] = tok(50000000);                                        // 5% of supply on someone else's address
+  let p = await E.getPass({ refresh: true }); assert.equal(p.tier, null, 'no tier from a watched address'); assert.equal(p.linkable, false);
+  net.bal[ADDR0.toLowerCase()] = tok(200000);                            // 0.02% on our own account -> Ripple
+  p = await E.getPass({ refresh: true }); assert.equal(p.tier, 'ripple'); assert.equal(p.pct, 0.02);
 });

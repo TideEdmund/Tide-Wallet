@@ -6,6 +6,7 @@
 // Pool price: StateView.getSlot0(poolId), poolId = keccak256(abi.encode(currency0, currency1, fee, tickSpacing, hook)).
 // Env: PASS_TOKEN, PASS_RPC (comma-separated, tried in order), TIDE_PONS_FACTORIES (optional override "v2:0x…,v3:0x…").
 import { getAddress, isAddress, keccak256, encodeAbiParameters } from './lib/evm.mjs';
+import { tideSig, testKey } from './tide-sig.mjs';
 
 const ZERO = '0x0000000000000000000000000000000000000000';
 const FACTORIES = [['v2', '0x7eD598BcEf8bd9Edd8C97A195C6d13f40801EC7e'], ['v3', '0x134216dE473810945cD63d6c874e7a5c42E64ced']];
@@ -16,6 +17,7 @@ const SEL = { name: '0x06fdde03', symbol: '0x95d89b41', decimals: '0x313ce567', 
 const PHASE = ['curve', 'graduating', 'pool', 'rescued'];
 const TTL_MS = 30000, PRICE_TTL_MS = 300000;
 const EXPLORER = 'https://robinhoodchain.blockscout.com';
+const USD_STABLE = new Set(['USDG', 'USDC', 'USDT']);
 
 const pad = a => a.toLowerCase().replace(/^0x/, '').padStart(64, '0');
 const words = hex => { const h = hex.replace(/^0x/, ''); const w = []; for (let i = 0; i < h.length; i += 64) w.push(h.slice(i, i + 64)); return w; };
@@ -36,7 +38,10 @@ const num = (v, dec) => Number(v) / 10 ** dec;
 export function createTideToken(env = process.env, opts = {}) {
   const fetchFn = opts.fetch || fetch, now = opts.now || Date.now;
   const token = isAddress(String(env.PASS_TOKEN || '')) ? getAddress(String(env.PASS_TOKEN)) : null;
-  const rpcs = String(env.PASS_RPC || 'https://rpc.mainnet.chain.robinhood.com,https://robinhood.drpc.org').split(',').map(x => x.trim()).filter(x => /^https:\/\//.test(x));
+  const SIG = tideSig(env);
+  if (testKey(env) && !opts.quiet) console.error('[tide] TIDE_TEST_PUBKEY is set: signatures are checked against a TEST key (local runs only)');                                            // 0.2.9: wallets trust the address only with this signature
+  if (token && !SIG.ok && !opts.quiet) console.error('[tide] PASS_TOKEN_SIG ' + SIG.why + ': wallets will NOT accept ' + token + ' (sign it: node tools/tide-sign.mjs sign <address>)');
+  const rpcs = String(env.PASS_RPC || 'https://rpc.mainnet.chain.robinhood.com,https://robinhood.drpc.org').split(',').map(x => x.trim()).filter(x => /^https:\/\//.test(x) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(x));   // http only for a local test relay
   const factories = String(env.TIDE_PONS_FACTORIES || '').trim()
     ? String(env.TIDE_PONS_FACTORIES).split(',').map(x => x.trim().split(':')).filter(p => p.length === 2 && isAddress(p[1])).map(p => [p[0], getAddress(p[1])])
     : FACTORIES;
@@ -83,7 +88,7 @@ export function createTideToken(env = process.env, opts = {}) {
     if (!token) return { ok: true, status: 'soon', chain: 'robinhood', chainId: 4663, launchpad: 'Pons' };
     const [n, s, d, ts] = await Promise.all([call(token, SEL.name), call(token, SEL.symbol), call(token, SEL.decimals), call(token, SEL.totalSupply)]);
     const decimals = Number(wUint(words(d)[0])), supply = wUint(words(ts)[0]);
-    const out = { ok: true, status: 'live', chain: 'robinhood', chainId: 4663, token, name: decString(n), symbol: decString(s), decimals, supply: num(supply, decimals),
+    const out = { ok: true, status: 'live', chain: 'robinhood', chainId: 4663, token, sig: SIG.sig, name: decString(n), symbol: decString(s), decimals, supply: num(supply, decimals),
       links: { explorer: EXPLORER + '/token/' + token, pons: 'https://ponsfamily.com/launchpad/' + token.toLowerCase() } };
     const L = await launchOf(token);
     if (!L) return { ...out, launchpad: null, stage: 'token' };
@@ -113,7 +118,10 @@ export function createTideToken(env = process.env, opts = {}) {
     }
     if (price != null && isFinite(price)) {
       out.price = price; out.marketCap = price * out.supply;
-      if (q.symbol === 'ETH') { const u = await usdPerEth(); if (u) { out.priceUsd = price * u; out.marketCapUsd = out.marketCap * u; } }
+      // Pons pairs a token with ETH or another ERC-20 (seen on Robinhood Chain: USDG, stock tokens like RDDT). USD: ETH via DefiLlama,
+      // a USD stablecoin 1:1 (the pair token comes from the Pons factory record, not from the token itself); anything else: no USD figure.
+      const u = q.symbol === 'ETH' ? await usdPerEth() : USD_STABLE.has(q.symbol) ? 1 : null;
+      if (u) { out.priceUsd = price * u; out.marketCapUsd = out.marketCap * u; }
     }
     return out;
   }

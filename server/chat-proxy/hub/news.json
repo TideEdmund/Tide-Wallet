@@ -9,6 +9,32 @@
   },
   "items": [
     {
+      "id": "update-0.2.9",
+      "kind": "news",
+      "date": "2026-12-11",
+      "hidden": true,
+      "below": "0.2.9",
+      "title": "Update to Tide Wallet 0.2.9 before TIDE launches",
+      "text": "0.2.9 checks that the TIDE address is signed by the Tide Wallet team and warns about lookalike tokens. Older versions do not. Chrome updates extensions on its own within hours; restarting Chrome gets it sooner.",
+      "bullets": [
+        "Your version: Menu → About, or chrome://extensions",
+        "Fake tokens named TIDE will appear on launch day: check the address in Tide Hub, not in a chat or a post"
+      ]
+    },
+    {
+      "id": "rel-0.2.9",
+      "kind": "release",
+      "date": "2026-12-11",
+      "title": "Tide Wallet 0.2.9",
+      "text": "Ready for TIDE launch day: only the signed address counts.",
+      "bullets": [
+        "The TIDE address counts only with the Tide Wallet team's offline signature; any other is shown as not verified and never listed",
+        "Is this TIDE? Paste an address in Tide Hub to check it; lookalike names are flagged",
+        "When Robinhood Chain is overloaded, balances show the last known amounts marked as such, never a false zero",
+        "Getting TIDE in: open the Pons page, how much ETH fees take, and the official bridge links"
+      ]
+    },
+    {
       "id": "rel-0.2.7",
       "kind": "release",
       "date": "2026-12-09",

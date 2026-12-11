@@ -8,6 +8,32 @@ export const PASS_TOKEN = null;                         // '0x…' (checksummed)
 export const PASS_SYMBOL = 'TIDE';
 export const PASS_CACHE_MS = 10 * 60000;                // re-read balances at most every 10 minutes (Refresh in the Hub forces it)
 
+// ---------- the official TIDE address: trusted from the server only with the owner's offline signature (0.2.9) ----------
+// Ed25519 over tideSigMessage(address); the private key stays offline (Tidemark/tools/tide-sign.mjs), so a hacked server, Cloudflare
+// or DNS can serve a fake address but cannot sign it. Same message in the tool, the server (tide-token.mjs) and here.
+import { ed25519 } from '@noble/curves/ed25519';
+export const TIDE_SIGN_PUBKEY = '5eb5afca7bb7945c5668bf489bedbfdb6e390f0c3a827d1267840079addbf815';
+export const tideSigMessage = addr => 'tide-wallet/official-token/v1\nsymbol: TIDE\nchainId: 4663\naddress: ' + String(addr).toLowerCase();
+const hexBytes = h => Uint8Array.from(h.match(/../g).map(x => parseInt(x, 16)));
+export function verifyTideSig(addr, sig, pub = TIDE_SIGN_PUBKEY) {
+  if (!/^0x[0-9a-fA-F]{40}$/.test(String(addr || '')) || !/^[0-9a-f]{128}$/.test(String(sig || '')) || !/^[0-9a-f]{64}$/.test(String(pub || ''))) return false;
+  try { return ed25519.verify(hexBytes(sig), new TextEncoder().encode(tideSigMessage(addr)), hexBytes(pub)); } catch (e) { return false; }
+}
+// lookalikes of TIDE by symbol or name: T1DE, TlDE, TIDΕ (Greek), TIDE with a Cyrillic T, "Tide Wallet", $TIDE, TIDEE… -> true.
+const GLYPH = { '1': 'i', l: 'i', '|': 'i', '!': 'i', 'í': 'i', 'ì': 'i', 'ï': 'i', '0': 'o', '3': 'e', '7': 't', '\u0442': 't', '\u0422': 't', '\u0456': 'i', '\u0406': 'i', '\u04cf': 'i', '\u0435': 'e', '\u0415': 'e', '\u0501': 'd', 'ɗ': 'd', 'Τ': 't', 'τ': 't', 'Ι': 'i', 'ι': 'i', 'Ε': 'e', 'ε': 'e', 'Δ': 'd' };
+const skel = s => [...String(s || '').normalize('NFKC')].map(c => GLYPH[c] || c).join('').toLowerCase().replace(/[^a-z0-9]/g, '');
+function near(a, b) {                                                         // edit distance <= 1
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0, j = 0, d = 0;
+  while (i < a.length && j < b.length) { if (a[i] === b[j]) { i++; j++; continue; } if (++d > 1) return false; if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; } }
+  return d + (a.length - i) + (b.length - j) <= 1;
+}
+export function looksLikeTide(symbol, name) {
+  const s = skel(symbol), n = skel(name);
+  const nt = x => x[0] === 't' && x.length >= 3 && x.length <= 6 && near(x, 'tide');           // TIDY, TIDEE, TDE; not WIDE or RIDE
+  return s.includes('tide') || n.includes('tide') || nt(s) || nt(n);
+}
+
 // Base = what every wallet gets today. A tier only ever adds; nobody loses a feature they have now.
 export const BASE_PERKS = { openPerAgent: 20, sessionHours: 24, themes: ['tide'], badge: false, chatBoost: 0, early: false, vote: false };
 

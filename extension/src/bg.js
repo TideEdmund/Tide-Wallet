@@ -31,6 +31,11 @@ const C = createChat({ store: area('local'), proxyUrl: CHAT_PROXY, key: () => E.
 // ---------- Tide Hub (news, releases, Tide Pass link): the feed comes from the chat server (CHAT_PROXY/hub/news), cached in storage.local ----------
 // Offline or without a server: the copy bundled at build time (early posts and polls stripped). The pass link is opt-in: E.passProof() signs a
 // plain-text message with the holding account, the server checks it and the TIDE balance on Robinhood Chain and returns a pass token for 24 h.
+// B10 (0.2.9): a feed entry with "below": "0.2.9" is for older versions only ("update before TIDE launches"); this version and newer drop it.
+// "hidden": true keeps an entry on the server unpublished (the owner flips it once the store has the version). Older versions ignore both fields.
+const verNum = v => String(v || '').split('.').slice(0, 3).map(x => Math.min(9999, parseInt(x, 10) || 0)).reduce((a, x) => a * 10000 + x, 0);
+const MY_VER = (() => { try { return chrome.runtime.getManifest().version; } catch (e) { return '0'; } })();
+const forMe = x => x && x.hidden !== true && !(typeof x.below === 'string' && /^\d+\.\d+(\.\d+)?$/.test(x.below) && verNum(MY_VER) >= verNum(x.below));
 const HUB_KEY = 'tm.hub';
 let tideCache = null;
 const fin = (x, max) => (typeof x === 'number' && isFinite(x) && x >= 0 && x <= max ? x : null);
@@ -38,15 +43,31 @@ function cleanTide(j) {
   if (!j || j.ok !== true) return null;
   if (j.status !== 'live') return { ok: true, status: 'soon' };
   if (typeof j.token !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(j.token)) return null;
+  const sig = typeof j.sig === 'string' && /^[0-9a-f]{128}$/.test(j.sig) ? j.sig : null;
   const stage = ['curve', 'graduating', 'pool', 'token'].includes(j.stage) ? j.stage : 'token';
   const sym = typeof j.symbol === 'string' && /^[\w.$+-]{1,12}$/.test(j.symbol) ? j.symbol : 'TIDE';
   const quote = typeof j.quote === 'string' && /^[\w.$+-]{1,12}$/.test(j.quote) ? j.quote : 'ETH';
   const c = j.curve && typeof j.curve === 'object' ? { progress: fin(j.curve.progress, 1), raised: fin(j.curve.raised, 1e15), threshold: fin(j.curve.threshold, 1e15) } : null;
   const lo = j.token.toLowerCase();
-  return { ok: true, status: 'live', token: j.token, symbol: sym, stage, stack: j.stack === 'v2' || j.stack === 'v3' ? j.stack : null, quote,
+  return { ok: true, status: 'live', token: j.token, sig, symbol: sym, stage, stack: j.stack === 'v2' || j.stack === 'v3' ? j.stack : null, quote,
     curve: stage === 'curve' && c && c.progress != null ? c : null, price: fin(j.price, 1e15), marketCap: fin(j.marketCap, 1e18), marketCapUsd: fin(j.marketCapUsd, 1e18),
-    supply: fin(j.supply, 1e30), stale: !!j.stale, at: fin(j.at, 1e15),
+    supply: fin(j.supply, 1e30), creatorTaxBps: Number.isInteger(j.creatorTaxBps) ? fin(j.creatorTaxBps, 10000) : null, stale: !!j.stale, at: fin(j.at, 1e15),
     links: { pons: 'https://ponsfamily.com/launchpad/' + lo, explorer: 'https://robinhoodchain.blockscout.com/token/' + j.token } };
+}
+// ---------- B9 (0.2.9): "TIDE is live", once. Set the first time the server gives a signed address that this wallet verified. ----------
+// No price, no "buy": the Hub shows a banner until it is opened, the icon shows "NEW" (pending requests and trading sessions win).
+const TIDE_LIVE_KEY = 'tm.tideLive', TIDE_WATCH_KEY = 'tm.tideWatchAt', TIDE_WATCH_MS = 15 * 60000;
+const tideLiveGet = async () => { try { const o = (await chrome.storage.local.get(TIDE_LIVE_KEY))[TIDE_LIVE_KEY]; return o && typeof o === 'object' && typeof o.at === 'number' ? o : null; } catch (e) { return null; } };
+async function tideLiveSeen(token) {
+  const o = await tideLiveGet(); if (o && String(o.token).toLowerCase() === String(token).toLowerCase()) return;
+  await chrome.storage.local.set({ [TIDE_LIVE_KEY]: { token, at: Date.now(), seen: false } }); badge();
+}
+// background check (minute alarm), at most every 15 min, only until the first verified "live"; the request carries nothing about the wallet
+async function tideWatch() {
+  if (!CHAT_PROXY || await tideLiveGet()) return;
+  const last = (await chrome.storage.local.get(TIDE_WATCH_KEY))[TIDE_WATCH_KEY] || 0; if (Date.now() - last < TIDE_WATCH_MS) return;
+  await chrome.storage.local.set({ [TIDE_WATCH_KEY]: Date.now() });
+  try { await HUB['tide.token'](); } catch (e) { /* offline: next time */ }
 }
 const hubGet = async () => { try { const o = await chrome.storage.local.get(HUB_KEY); return o[HUB_KEY] && typeof o[HUB_KEY] === 'object' ? o[HUB_KEY] : {}; } catch (e) { return {}; } };
 const hubSet = async v => { try { await chrome.storage.local.set({ [HUB_KEY]: v }); } catch (e) { /* storage full */ } };
@@ -56,7 +77,7 @@ async function hubChatToken() { const h = await hubGet(); return h.link && h.lin
 // Tide Points token (opt-in, one address, 30 days): sent only to the Hub routes (news, vote, points), never with chat messages
 async function hubPointsToken() { const h = await hubGet(); return h.points && h.points.expiresAt > Date.now() ? h.points.token : null; }
 const ptsHead = (pass, pts) => ({ ...(pass ? { 'x-tide-pass': pass } : {}), ...(pts ? { 'x-tide-points': pts } : {}) });
-const FALLBACK_NEWS = { ...HUB_FALLBACK, items: (HUB_FALLBACK.items || []).filter(x => !x.tier), polls: (HUB_FALLBACK.polls || []).map(q => ({ id: q.id, question: q.question, options: q.options, until: q.until || null, tier: q.tier || 'tide' })), pass: { live: false, token: null, chain: 'robinhood', linked: null } };
+const FALLBACK_NEWS = { ...HUB_FALLBACK, banner: forMe(HUB_FALLBACK.banner) ? HUB_FALLBACK.banner : null, items: (HUB_FALLBACK.items || []).filter(x => !x.tier && forMe(x)), polls: (HUB_FALLBACK.polls || []).map(q => ({ id: q.id, question: q.question, options: q.options, until: q.until || null, tier: q.tier || 'tide' })), pass: { live: false, token: null, chain: 'robinhood', linked: null } };
 // server points summary -> plain fields only (numbers clamped, notes cut)
 function cleanPts(j) {
   const n = x => (Number.isFinite(Number(x)) ? Math.trunc(Number(x)) : 0), str = (x, m) => (typeof x === 'string' ? x.slice(0, m) : null);
@@ -69,18 +90,18 @@ function cleanPts(j) {
 function cleanNews(n) {
   if (!n || typeof n !== 'object' || !Array.isArray(n.items)) return null;
   const str = (x, m) => typeof x === 'string' ? x.slice(0, m) : null, id = x => typeof x === 'string' && /^[\w.-]{1,60}$/.test(x) ? x : null;
-  const items = n.items.slice(0, 40).map(x => x && id(x.id) && str(x.title, 140) ? { id: x.id, kind: ['release', 'news', 'early'].includes(x.kind) ? x.kind : 'news', date: str(x.date, 10), title: str(x.title, 140), text: str(x.text, 600) || '',
+  const items = n.items.filter(forMe).slice(0, 40).map(x => x && id(x.id) && str(x.title, 140) ? { id: x.id, kind: ['release', 'news', 'early'].includes(x.kind) ? x.kind : 'news', date: str(x.date, 10), title: str(x.title, 140), text: str(x.text, 600) || '',
     bullets: Array.isArray(x.bullets) ? x.bullets.slice(0, 10).map(b => str(b, 240)).filter(Boolean) : [], tier: id(x.tier) } : null).filter(Boolean);
   const polls = (Array.isArray(n.polls) ? n.polls : []).slice(0, 5).map(q => q && id(q.id) && str(q.question, 200) && Array.isArray(q.options) ? { id: q.id, question: str(q.question, 200), until: str(q.until, 30), tier: id(q.tier) || 'tide',
     options: q.options.slice(0, 8).map(o => o && id(o.id) && str(o.label, 80) ? { id: o.id, label: str(o.label, 80) } : null).filter(Boolean),
     tallies: q.tallies && typeof q.tallies === 'object' ? Object.fromEntries(Object.entries(q.tallies).filter(([k, v]) => id(k) && Number.isInteger(v) && v >= 0).slice(0, 8)) : null, yourVote: id(q.yourVote) } : null).filter(Boolean);
-  const b = n.banner && typeof n.banner === 'object' && id(n.banner.id) ? { id: n.banner.id, kicker: str(n.banner.kicker, 40) || 'Tide Hub', title: str(n.banner.title, 80) || 'Tide Hub', text: str(n.banner.text, 160) || '' } : null;
+  const b = n.banner && typeof n.banner === 'object' && forMe(n.banner) && id(n.banner.id) ? { id: n.banner.id, kicker: str(n.banner.kicker, 40) || 'Tide Hub', title: str(n.banner.title, 80) || 'Tide Hub', text: str(n.banner.text, 160) || '' } : null;
   // banner slides: images shipped inside the package only (static/hub/…); the feed just picks which ones and their order
   const slides = (Array.isArray(n.slides) ? n.slides : []).slice(0, 6).map(x => x && id(x.id) && typeof x.img === 'string' && /^hub\/[\w-]{1,40}\.(webp|png)$/.test(x.img) ? { id: x.id, img: x.img, alt: str(x.alt, 200) || '' } : null).filter(Boolean);
   const p = n.pass && typeof n.pass === 'object' ? n.pass : {};
   const quests = (Array.isArray(n.quests) ? n.quests : []).slice(0, 10).map(q => q && id(q.id) && str(q.title, 80) && Number.isInteger(q.pts) ? { id: q.id, title: str(q.title, 80), text: str(q.text, 300) || '', how: str(q.how, 200), pts: Math.max(0, Math.min(100000, q.pts)), until: str(q.until, 30) } : null).filter(Boolean);
   const pts = n.points && typeof n.points === 'object' ? { level: Math.max(0, Math.min(2, Math.trunc(Number(n.points.level)) || 0)), canVote: n.points.canVote === true, early: n.points.early === true } : null;
-  return { updated: str(n.updated, 10), banner: b, slides, items, polls, quests, points: pts, pass: { live: p.live === true, token: typeof p.token === 'string' && /^0x[0-9a-fA-F]{40}$/.test(p.token) ? p.token : null, linked: p.linked && typeof p.linked === 'object' && ['ripple', 'current', 'tide'].includes(p.linked.tier) ? { tier: p.linked.tier, expiresAt: Number(p.linked.expiresAt) || 0 } : null } };
+  return { updated: str(n.updated, 10), banner: b, slides, items, polls, quests, points: pts, pass: { live: p.live === true, token: typeof p.token === 'string' && /^0x[0-9a-fA-F]{40}$/.test(p.token) ? p.token : null, sig: typeof p.sig === 'string' && /^[0-9a-f]{128}$/.test(p.sig) ? p.sig : null, linked: p.linked && typeof p.linked === 'object' && ['ripple', 'current', 'tide'].includes(p.linked.tier) ? { tier: p.linked.tier, expiresAt: Number(p.linked.expiresAt) || 0 } : null } };
 }
 async function hubPost(route, body, pass, pts) {
   const r = await fetch(CHAT_PROXY + route, { method: 'POST', headers: { 'content-type': 'application/json', ...ptsHead(pass, pts) }, body: JSON.stringify(body), credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(20000) });
@@ -145,8 +166,9 @@ const HUB = {
     try {
       const r = await fetch(CHAT_PROXY + '/token', { credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(12000) });
       const v = cleanTide(await r.json()); if (!v) return { ok: false, code: 'ERR' };
-      if (v.token) { try { await E._setPassToken(v.token); } catch (e) { /* ignore */ } }
-      tideCache = { at: Date.now(), v }; return v;
+      // 0.2.9: the address counts only with the owner's offline signature; otherwise the card says so and links nowhere
+      if (v.token) { let s = null; try { s = await E._setPassToken(v.token, v.sig); } catch (e) { /* ignore */ } if (!s || !s.ok) { const u = { ok: true, status: 'unverified', token: v.token }; tideCache = { at: Date.now(), v: u }; return u; } }
+      tideCache = { at: Date.now(), v }; if (v.status === 'live') await tideLiveSeen(v.token); return v;
     } catch (e) { return tideCache ? { ...tideCache.v, stale: true } : { ok: false, code: 'OFFLINE' }; }
   },
   async 'hub.news'(a) {
@@ -154,7 +176,7 @@ const HUB = {
     if (fresh) return { ok: true, news: h.news, at: h.at, cached: true, link: h.link && h.link.expiresAt > Date.now() ? { tier: h.link.tier, expiresAt: h.link.expiresAt } : null, server: !!CHAT_PROXY };
     let news = null;
     if (CHAT_PROXY) { try { const pt = await hubLinkToken(), pp = await hubPointsToken(); const r = await fetch(CHAT_PROXY + '/hub/news', { headers: ptsHead(pt, pp), credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(15000) }); if (r.ok) news = cleanNews(await r.json()); } catch (e) { /* offline */ } }
-    if (news) { if (news.pass.token) { try { await E._setPassToken(news.pass.token); } catch (e) { /* ignore */ } } await hubSet({ ...h, news, at: Date.now() }); }
+    if (news) { if (news.pass.token) { try { await E._setPassToken(news.pass.token, news.pass.sig); } catch (e) { /* ignore */ } } await hubSet({ ...h, news, at: Date.now() }); }
     const out = news || h.news || FALLBACK_NEWS, at = news ? Date.now() : h.at || null;
     return { ok: true, news: out, at, cached: !news, offline: !news, link: h.link && h.link.expiresAt > Date.now() ? { tier: h.link.tier, expiresAt: h.link.expiresAt } : null, server: !!CHAT_PROXY };
   },
@@ -213,7 +235,9 @@ const HUB = {
   },
   async 'hub.pointsUnlink'() { const h = await hubGet(); delete h.points; h.at = 0; await hubSet(h); await E._setPointsLevel(0); return { ok: true }; },
   async 'hub.seen'(a) { const h = await hubGet(); h.seen = String(a[0] || '').slice(0, 60); await hubSet(h); return { ok: true }; },
-  async 'hub.state'() { const h = await hubGet(); return { ok: true, seen: h.seen || null, link: h.link && h.link.expiresAt > Date.now() ? { tier: h.link.tier, expiresAt: h.link.expiresAt } : null, server: !!CHAT_PROXY }; }
+  // B9: the one-time "TIDE is live" (Hub banner + icon badge) is acknowledged here; the record stays (its time drives the "just launched" warning)
+  async 'tide.liveSeen'() { const o = await tideLiveGet(); if (o && !o.seen) { await chrome.storage.local.set({ [TIDE_LIVE_KEY]: { ...o, seen: true } }); badge(); } return { ok: true }; },
+  async 'hub.state'() { const h = await hubGet(), tl = await tideLiveGet(); return { ok: true, tideLive: tl ? { at: tl.at, seen: !!tl.seen } : null, seen: h.seen || null, link: h.link && h.link.expiresAt > Date.now() ? { tier: h.link.tier, expiresAt: h.link.expiresAt } : null, server: !!CHAT_PROXY }; }
 };
 // chat.send: the answer text goes to the panel in chunks (chat.delta event on the same port), the result as a normal reply
 const CHAT = { 'chat.send': (a, port) => C.send(a[0], { onDelta: t => { try { port.postMessage({ ev: 'chat.delta', d: { text: t } }); } catch (e) { /* panel closed */ } }, onStage: st => { try { port.postMessage({ ev: 'chat.stage', d: { stage: st } }); } catch (e) { /* panel closed */ } } }), 'chat.history': () => C.history(), 'chat.clear': () => C.clear(), 'chat.dismiss': a => C.dismiss(a[0]),
@@ -236,7 +260,7 @@ chrome.runtime.onInstalled.addListener(() => {
 chrome.runtime.onStartup.addListener(() => { applyUiMode(); syncSites(); });
 // tm-tick once a minute: lighthouse timers, auto-lock and agent trading (plan steps, order price checks: E._tradeTick).
 // Works only while the browser is open; a locked wallet executes nothing (no keys), steps wait and catch up once.
-chrome.alarms.onAlarm.addListener(a => { if (a.name === 'tm-tick') { E.status(); E._tick().then(() => { badge(); sweepNotes(); return E._tradeTick(); }).catch(() => {}); tgPoll().catch(() => {}); } });
+chrome.alarms.onAlarm.addListener(a => { if (a.name === 'tm-tick') { E.status(); E._tick().then(() => { badge(); sweepNotes(); return E._tradeTick(); }).catch(() => {}); tgPoll().catch(() => {}); tideWatch().catch(() => {}); } });
 try { chrome.alarms.get('tm-tick').then(a => { if (!a) chrome.alarms.create('tm-tick', { periodInMinutes: 1 }); }, () => {}); } catch (e) { /* */ }
 E.ready.then(() => E.status()).then(() => E._tick()).then(() => { badge(); syncSites(); }).catch(() => {});   // E.status(): also the trading session lease from session storage   // service worker start: stuck 'sending' -> 'unknown' on timeout; auto-lock and time-lock without the panel
 
@@ -254,11 +278,11 @@ const hhmm = t => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', min
 async function badge() {
   try {
     const n = await E.pendingCount(), ts = (E.getState() || {}).tradeSession || {};
-    const run = !n && ts.active;
-    await chrome.action.setBadgeText({ text: n ? (n > 9 ? '9+' : String(n)) : run ? '▶' : '' });
-    await chrome.action.setBadgeBackgroundColor({ color: run ? '#1f9e8f' : '#e5484d' });
+    const run = !n && ts.active, tl = await tideLiveGet(), live = !n && !run && tl && !tl.seen;   // B9: "NEW" only when nothing else needs the badge
+    await chrome.action.setBadgeText({ text: n ? (n > 9 ? '9+' : String(n)) : run ? '▶' : live ? 'NEW' : '' });
+    await chrome.action.setBadgeBackgroundColor({ color: run || live ? '#1f9e8f' : '#e5484d' });
     await chrome.action.setBadgeTextColor?.({ color: '#ffffff' });
-    await chrome.action.setTitle({ title: ts.active ? 'Tide Wallet · agents trading until ' + hhmm(ts.until) : 'Tide Wallet' });
+    await chrome.action.setTitle({ title: ts.active ? 'Tide Wallet · agents trading until ' + hhmm(ts.until) : tl && !tl.seen ? 'Tide Wallet · TIDE is live: see Tide Hub' : 'Tide Wallet' });
   } catch (e) { /* */ }
 }
 ['approval', 'connect', 'agent', 'plan', 'order', 'session', 'state'].forEach(ev => E.on(ev, () => badge()));

@@ -32,6 +32,28 @@ await build({ ...common, entryPoints: ['src/bg.js'], outfile: path.join(D, 'bg.j
 await build({ ...common, entryPoints: ['src/panel.js'], outfile: path.join(D, 'panel.js'), format: 'iife', minifySyntax: RELEASE, define: { __DEV__: JSON.stringify(!RELEASE), __DEMO__: 'false' } });
 for (const f of ['inpage', 'content']) await build({ ...common, entryPoints: ['src/' + f + '.js'], outfile: path.join(D, f + '.js'), format: 'iife' });
 for (const f of ['wallet.js', 'wallet.css']) fs.copyFileSync(path.resolve('../wallet', f), path.join(D, f));
+// ---- dev-only test hooks (0.2.9, A2 end-to-end run): never in --release; tools/check-release.mjs also checks the release key and RPCs ----
+// TIDE_TEST_PUBKEY=<64 hex>: the wallet checks the TIDE address signature against a throwaway test key, so a stand-in token can be signed
+//   without the owner's real key (signing a stranger's token with the real key would make it "official" forever).
+// TIDE_TEST_RH_RPC=http://localhost:<port>/<path>: Robinhood Chain reads go to a local relay (it forwards to the real chain and can
+//   shadow one balance). Must be on the CHAT_PROXY origin, which is already in connect-src.
+{
+  const TP = process.env.TIDE_TEST_PUBKEY, TR = process.env.TIDE_TEST_RH_RPC;
+  if ((TP || TR) && RELEASE) { console.error('TIDE_TEST_PUBKEY / TIDE_TEST_RH_RPC are dev-only: not with --release'); process.exit(1); }
+  const bgp = path.join(D, 'bg.js'); let bg = fs.readFileSync(bgp, 'utf8');
+  if (TP) {
+    const { TIDE_SIGN_PUBKEY } = await import('./src/core/pass.js');
+    if (!/^[0-9a-f]{64}$/.test(TP) || !bg.includes(TIDE_SIGN_PUBKEY)) { console.error('TIDE_TEST_PUBKEY: 64 hex, and the real key must be in bg.js'); process.exit(1); }
+    bg = bg.split(TIDE_SIGN_PUBKEY).join(TP); console.log('TEST BUILD: TIDE signature key = test key ' + TP.slice(0, 8) + '…');
+  }
+  if (TR) {
+    const rh = CHAINS.find(c => c.id === 'robinhood'), u = new URL(TR);
+    if (!CHAT_PROXY || u.origin !== CHAT_PROXY) { console.error('TIDE_TEST_RH_RPC must be on the CHAT_PROXY origin (' + CHAT_PROXY + ')'); process.exit(1); }
+    for (const x of [rh.rpc, ...(rh.rpcFallback || [])]) bg = bg.split(JSON.stringify(x)).join(JSON.stringify(TR));
+    console.log('TEST BUILD: Robinhood Chain RPC = ' + TR);
+  }
+  if (TP || TR) fs.writeFileSync(bgp, bg);
+}
 fs.cpSync('static', D, { recursive: true });
 // logos/index.json is a build-time list for the logo check below; the wallet never reads it, so it stays out of the package
 // (the Chrome Web Store also refuses a zip with a second file named manifest.json)

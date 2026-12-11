@@ -80,6 +80,7 @@ await t('news: early posts and poll results only with a Tide pass', async () => 
   assert.ok(n0.items.length >= 3); assert.ok(!n0.items.some(x => x.kind === 'early')); assert.ok(n0.polls.every(q => !q.tallies)); assert.equal(n0.pass.live, true);
   const tok = (await P.link(await proof(acc, T0, 'eeee5555'))).body.token, n1 = P.news(tok);
   assert.ok(n1.items.some(x => x.kind === 'early')); assert.ok(n1.polls[0].tallies); assert.equal(n1.pass.linked.tier, 'tide');
+  assert.ok(![...n0.items, ...n1.items].some(x => x.hidden === true || x.id === 'update-0.2.9'), 'hidden entries are never served (older wallets would show them)');
 });
 await t('votes: Tide tier only, one per address (a new vote replaces), saved to DATA_DIR', async () => {
   const P = mk(), tok = (await P.link(await proof(acc, T0, 'ffff6666'))).body.token;

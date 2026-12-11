@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { recoverMessageAddress, getAddress, isAddress } from './lib/evm.mjs';
+import { tideSig } from './tide-sig.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 // Same thresholds as extension/src/core/pass.js (test-proxy.mjs checks they match). boost: chat perk level.
@@ -36,7 +37,8 @@ const b64u = b => Buffer.from(b).toString('base64url');
 export function createPass(env = {}, opts = {}) {
   const now = opts.now || (() => Date.now()), fetchFn = opts.fetch || globalThis.fetch;
   const token = isAddress(String(env.PASS_TOKEN || '')) ? getAddress(String(env.PASS_TOKEN)) : null;
-  const rpcs = String(env.PASS_RPC || 'https://rpc.mainnet.chain.robinhood.com,https://robinhood.drpc.org').split(',').map(x => x.trim()).filter(x => /^https:\/\//.test(x));
+  const tokenSig = tideSig(env).sig;                                   // the owner's offline signature, relayed to the wallet (tide-sig.mjs)
+  const rpcs = String(env.PASS_RPC || 'https://rpc.mainnet.chain.robinhood.com,https://robinhood.drpc.org').split(',').map(x => x.trim()).filter(x => /^https:\/\//.test(x) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(x));   // http only for a local test relay
   const secret = env.PASS_SECRET ? String(env.PASS_SECRET) : crypto.randomBytes(32).toString('hex');
   const dataDir = env.DATA_DIR ? String(env.DATA_DIR) : null;
   const newsFile = opts.newsFile || path.join(HERE, 'hub', 'news.json');
@@ -137,14 +139,15 @@ export function createPass(env = {}, opts = {}) {
   // GET /hub/news -> the feed; early posts and poll results only with a valid top-tier pass or enough points
   function news(passStr, pts) {
     const n = readNews(), p = check(passStr), T = p ? passTier(p.tier) : null;
-    const items = (Array.isArray(n.items) ? n.items : []).filter(x => x && (!x.tier || (T && PASS_TIERS.findIndex(t => t.id === T.id) >= PASS_TIERS.findIndex(t => t.id === x.tier)) || (x.kind === 'early' && ptsEarly(pts))));
+    // "hidden": true = not published yet (older wallets do not know the field, so the server drops it); "below" is left for the wallet to apply
+    const items = (Array.isArray(n.items) ? n.items : []).filter(x => x && x.hidden !== true && (!x.tier || (T && PASS_TIERS.findIndex(t => t.id === T.id) >= PASS_TIERS.findIndex(t => t.id === x.tier)) || (x.kind === 'early' && ptsEarly(pts))));
     const voter = T && T.vote ? p.address : ptsVote(pts) ? pts.address : null;
     const polls = (Array.isArray(n.polls) ? n.polls : []).map(q => ({ id: q.id, question: q.question, options: q.options, until: q.until || null, tier: q.tier || 'tide',
       ...(voter ? { tallies: tallies(q), yourVote: (votes[q.id] || {})[voter.toLowerCase()] || null } : {}) }));
     const quests = (Array.isArray(n.quests) ? n.quests : []).filter(q => q && q.id && q.title && Number.isInteger(q.pts) && (!q.until || Date.parse(q.until) > now())).slice(0, 10)
       .map(q => ({ id: q.id, title: q.title, text: q.text || '', pts: q.pts, until: q.until || null, how: q.how || null }));
-    return { v: 1, updated: n.updated || null, banner: n.banner || null, slides: Array.isArray(n.slides) ? n.slides.slice(0, 6) : [], items, polls, quests,
-      pass: { live: !!token, token, chain: 'robinhood', linked: p ? { tier: p.tier, expiresAt: p.expiresAt } : null }, points: pts ? { level: pts.level, canVote: ptsVote(pts), early: ptsEarly(pts) } : null };
+    return { v: 1, updated: n.updated || null, banner: n.banner && n.banner.hidden !== true ? n.banner : null, slides: Array.isArray(n.slides) ? n.slides.slice(0, 6) : [], items, polls, quests,
+      pass: { live: !!token, token, sig: tokenSig, chain: 'robinhood', linked: p ? { tier: p.tier, expiresAt: p.expiresAt } : null }, points: pts ? { level: pts.level, canVote: ptsVote(pts), early: ptsEarly(pts) } : null };
   }
   // POST /hub/vote { poll, option } + x-tide-pass (Tide tier) or x-tide-points (level 1+). One vote per address per poll; voting again replaces it.
   // A pass vote counts only if the address held the Tide tier at the poll's snapshot block (moving TIDE to a new address after it does not help).

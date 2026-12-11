@@ -23,13 +23,13 @@ import { generateMnemonic, mnemonicToAccount, privateKeyToAccount, english } fro
 import { validateMnemonic } from '@scure/bip39';
 import { wordlist as bip39en } from '@scure/bip39/wordlists/english';
 import { seal, open, checkPassword, subKey, sealWith, openWith } from './vault.js';
-import { CHAINS, ALL_CHAINS, LIVE_CHAINS, NONEVM, TOKENS, TIDE, addRuntimeToken, DEX, chainById, anyChainById, nonEvmById, tokenOf, findToken, cleanText, ADDR_RE, agentChainOk } from './chains.js';
+import { CHAINS, ALL_CHAINS, LIVE_CHAINS, NONEVM, TOKENS, TIDE, setOfficialToken, clearOfficialToken, DEX, chainById, anyChainById, nonEvmById, tokenOf, findToken, cleanText, ADDR_RE, agentChainOk } from './chains.js';
 import { mnemonicToSeedSync } from '@scure/bip39';
 import { makeAdapters, keysFor, addressFor, checkAddress as nxCheck, guessFamily as addrFamily } from './nonevm/adapters.js';
 import { PATHS as NX_PATHS } from './nonevm/derive.js';
 import { toUnits, fromUnits } from './nonevm/bytes.js';
 import { parseRequired, payable, authorizationFor, paymentHeader, hostOf, cleanApis } from './x402.js';
-import { PASS_CHAIN, PASS_TOKEN, PASS_SYMBOL, PASS_CACHE_MS, TIERS, THEMES, BASE_PERKS, perksOf, tierOf, proofMessage, POINT_LEVELS, perksFor, pointsMessage } from './pass.js';
+import { PASS_CHAIN, PASS_TOKEN, PASS_SYMBOL, PASS_CACHE_MS, TIERS, THEMES, BASE_PERKS, perksOf, tierOf, proofMessage, POINT_LEVELS, perksFor, pointsMessage, TIDE_SIGN_PUBKEY, verifyTideSig, looksLikeTide } from './pass.js';
 import { snapOf, cleanSnap, diffSnap, mergeSnap, ownTouch, OWN_WINDOW_MS, SNAP_ACCOUNTS_MAX } from './incoming.js';
 import { TRADE_DEFAULTS, TRADE_FIELDS, TRADE_TEMPLATES, cleanTradeFields, pairAllowed, refuseWithoutRef, deviationPct, drawdownOf, cleanPlan, cleanOrder, planText, orderText, orderHit, nextAfter, everyText,
   ORDER_RETRY, APPROVE_TTL, FAILS_TO_PAUSE, HISTORY_MAX, fifoPnl, r2 as tr2 } from './trading.js';
@@ -53,7 +53,7 @@ const NO_DEX_MSG = 'Quote unavailable · no swaps on this network yet.';
 const APPROVE_GAS = 60000n, SWAP_GAS = 220000n;                            // typical gas: router approval and swap (estimate before simulation)          // SwapRouter02: keep the output at the router (for unwrapWETH9)
 
 const K = { vault: 'tm.vault', accounts: 'tm.accounts', active: 'tm.active', agents: 'tm.agents', approvals: 'tm.approvals', receipts: 'tm.receipts', activity: 'tm.activity', autolock: 'tm.autolock', connects: 'tm.connects',
-  favorites: 'tm.favorites', lastSwap: 'tm.lastSwap', recent: 'tm.swapRecent', contacts: 'tm.contacts', backup: 'tm.backup', sites: 'tm.sites', fails: 'tm.pwFails', prices: 'tm.priceHist', llama: 'tm.llamaPrices', plans: 'tm.plans', orders: 'tm.orders', leaseMark: 'tm.leaseMark', snaps: 'tm.balSnaps', inflight: 'tm.inflight', pass: 'tm.pass', passToken: 'tm.passToken', keyring: 'tm.keyring', ptsLevel: 'tm.ptsLevel' };
+  favorites: 'tm.favorites', lastSwap: 'tm.lastSwap', recent: 'tm.swapRecent', contacts: 'tm.contacts', backup: 'tm.backup', sites: 'tm.sites', fails: 'tm.pwFails', prices: 'tm.priceHist', llama: 'tm.llamaPrices', plans: 'tm.plans', orders: 'tm.orders', leaseMark: 'tm.leaseMark', snaps: 'tm.balSnaps', inflight: 'tm.inflight', pass: 'tm.pass', passToken: 'tm.passToken', passTokenSig: 'tm.passTokenSig', keyring: 'tm.keyring', ptsLevel: 'tm.ptsLevel' };
 const ALIAS = { autolock: 'autolockMin', backup: 'backedUp', prices: 'priceHist', llama: 'llamaLast' };             // storage key -> field of S
 // wrong password: after FAILS_FREE errors in a row, a 30 s pause, then twice as long each time, at most 15 min.
 // The counter (not the password) lives in storage.local, so restarting the service worker or the panel does not reset it.
@@ -393,7 +393,8 @@ export function createEngine(opts = {}) {
   const rpcFor = opts.rpc || (c => clients[c.id] || (clients[c.id] = createPublicClient({ transport: failoverOf(c).transport })));
   // non-EVM adapters (real nodes). Tests with a fake EVM network (opts.rpc) do not reach real non-EVM nodes unless opts.nonevm is given.
   const NX = opts.nonevm || (opts.rpc ? {} : makeAdapters(NONEVM, id => TOKENS[id], { fetch: opts.fetch, now }));
-  const nxBal = {};                                                       // last non-EVM balances: { 'walletId:chain': { at, vals } } (memory only)
+  const nxBal = {};
+  const evmBal = {};                                                      // last EVM balances read: { 'walletId:chain': { at, vals: { SYM: bigint } } } (memory only, A3)                                                       // last non-EVM balances: { 'walletId:chain': { at, vals } } (memory only)
   const listeners = {};
   let S = null, secret = null, busy = false, idc = 1;
   const quotes = {}, inflight = new Set();                                // inflight: requests sent by this particular service worker run
@@ -417,7 +418,7 @@ export function createEngine(opts = {}) {
       plans: Array.isArray(o[K.plans]) ? o[K.plans].filter(x => x && typeof x === 'object' && x.id && x.agentId) : [], orders: Array.isArray(o[K.orders]) ? o[K.orders].filter(x => x && typeof x === 'object' && x.id && x.agentId) : [],
       inflight: (Array.isArray(o[K.inflight]) ? o[K.inflight] : []).filter(r => r && typeof r === 'object' && typeof r.key === 'string' && typeof r.chain === 'string' && /^0x[0-9a-f]{64}$/i.test(String(r.hash)) && /^0x[0-9a-f]+$/i.test(String(r.raw)) && Number.isSafeInteger(r.nonce) && ADDR_RE.test(String(r.from))).slice(-50),
       snaps: (o[K.snaps] && typeof o[K.snaps] === 'object' ? Object.fromEntries(Object.entries(o[K.snaps]).map(([k, x]) => [k, cleanSnap(x)]).filter(e => e[1])) : {}),
-      keyring: o[K.keyring] && typeof o[K.keyring] === 'object' ? o[K.keyring] : null, ptsLevel: Number.isInteger(o[K.ptsLevel]) && o[K.ptsLevel] >= 0 && o[K.ptsLevel] <= POINT_LEVELS.length ? o[K.ptsLevel] : 0, pass: cleanPassCache(o[K.pass]), passToken: typeof o[K.passToken] === 'string' && /^0x[0-9a-fA-F]{40}$/.test(o[K.passToken]) ? o[K.passToken] : null,
+      keyring: o[K.keyring] && typeof o[K.keyring] === 'object' ? o[K.keyring] : null, ptsLevel: Number.isInteger(o[K.ptsLevel]) && o[K.ptsLevel] >= 0 && o[K.ptsLevel] <= POINT_LEVELS.length ? o[K.ptsLevel] : 0, pass: cleanPassCache(o[K.pass]), passToken: typeof o[K.passToken] === 'string' && /^0x[0-9a-fA-F]{40}$/.test(o[K.passToken]) ? o[K.passToken] : null, passTokenSig: typeof o[K.passTokenSig] === 'string' ? o[K.passTokenSig] : null,
       fails: o[K.fails] && Number.isFinite(o[K.fails].n) && o[K.fails].n > 0 ? { n: o[K.fails].n, until: Number(o[K.fails].until) || 0 } : { n: 0, until: 0 } };
     S.agents.forEach(a => {
       if (!a.origins) a.origins = []; if (a.canSwap == null) a.canSwap = false; if (!Array.isArray(a.swapTokens)) a.swapTokens = [];
@@ -623,14 +624,22 @@ export function createEngine(opts = {}) {
   // ---------- Tide Pass (pass.js): tier from the TIDE share of supply across this wallet's own accounts on Robinhood Chain ----------
   const passTokenOf = () => (opts.passToken !== undefined ? opts.passToken : PASS_TOKEN) || S.passToken || null;
   // TIDE in the token list of Robinhood Chain (balances, send, token page) as soon as its address is known
-  const tideToken = () => { const a = passTokenOf(); if (a && isAddress(String(a))) addRuntimeToken(TIDE.chain, { ...TIDE, address: a }); };
-  ready.then(tideToken, () => {});
+  // 0.2.9: an address from the server counts only with the owner's offline signature (pass.js verifyTideSig); a stored one is re-checked on load,
+  // so a wallet that once took an unsigned or badly signed address forgets it. A new signed address replaces the old entry in the token list.
+  const tidePub = () => (opts.tidePubKey !== undefined ? opts.tidePubKey : TIDE_SIGN_PUBKEY);
+  const tideToken = () => { const a = passTokenOf(); if (a && isAddress(String(a))) setOfficialToken(TIDE.chain, { ...TIDE, address: a }); else clearOfficialToken(TIDE.chain, TIDE.symbol); };
+  ready.then(async () => {
+    if (S.passToken && !verifyTideSig(S.passToken, S.passTokenSig, tidePub())) { S.passToken = null; S.passTokenSig = null; S.pass = null; await save('passToken', 'passTokenSig', 'pass'); }
+    tideToken();
+  }).catch(() => {});
   // perks: the TIDE tier (read on chain) and the Tide Points level (from our server, bg.js) together, the better of each
   function perks() { const t = passTokenOf(); return perksFor(S.pass && t && S.pass.token === t ? S.pass.tier : null, S.ptsLevel); }
   function sessionMaxMs() { return Math.max(SESSION_MAX_MS, perks().sessionHours * 3600000); }
+  let passFailAt = 0;                                                     // last failed chain read of the pass (A3)
   async function readPass(token) {
     const c = chainById(PASS_CHAIN); if (!c) throw new Error('no chain');
-    const pc = rpcFor(c), addrs = S.accounts.map(w => w.address).filter(a => isAddress(String(a)));
+    // only accounts this wallet can sign for: a watch-only address (someone else's) must not lend its TIDE to the tier (A2 finding, 0.2.9)
+    const pc = rpcFor(c), addrs = S.accounts.filter(w => srcOf(w).t !== 'watch').map(w => w.address).filter(a => isAddress(String(a)));
     const [supply, decimals, ...bals] = await Promise.all([pc.readContract({ address: token, abi: erc20Abi, functionName: 'totalSupply' }), pc.readContract({ address: token, abi: erc20Abi, functionName: 'decimals' }),
       ...addrs.map(a => pc.readContract({ address: token, abi: erc20Abi, functionName: 'balanceOf', args: [a] }))]);
     const total = bals.reduce((x, y) => x + BigInt(y), 0n), t = tierOf(total, BigInt(supply)), d = Number(decimals) || 18;
@@ -646,7 +655,7 @@ export function createEngine(opts = {}) {
     return Promise.resolve().then(fn).then(v => { busy = false; return v; }, e => { busy = false; const k = classifyRpcError(e); return err(k.code, k.message); });
   }
   const favSet = id => new Set((S.favorites[id] || []));
-  const tokenView = (chain, t, fav) => ({ chain, symbol: t.symbol, name: t.name, decimals: t.decimals, priceUsd: t.usd || 0, native: !!t.native, address: t.address || null, logo: t.logo || null, rank: t.rank, favorite: fav.has(tokKey(t)), verified: !t.native && !t.demo });   // verified: on the built-in checked list (registry / pinned), not a demo extra
+  const tokenView = (chain, t, fav) => ({ chain, symbol: t.symbol, name: t.name, decimals: t.decimals, priceUsd: t.usd || 0, native: !!t.native, address: t.address || null, logo: t.logo || null, rank: t.rank, favorite: fav.has(tokKey(t)), verified: !t.native && !t.demo, official: !!t.official });   // verified: on the built-in checked list (registry / pinned), not a demo extra
   const byFavRank = (a, b) => (b.favorite - a.favorite) || (a.rank - b.rank) || (a.symbol.toLowerCase() < b.symbol.toLowerCase() ? -1 : a.symbol.toLowerCase() > b.symbol.toLowerCase() ? 1 : 0);
   // swaps: only pairs whose tokens still exist on the network
   const pairOk = e => !!(e && tokenOf(e.chain, e.from) && tokenOf(e.chain, e.to));
@@ -764,6 +773,10 @@ export function createEngine(opts = {}) {
     if (c.multicall3 && typeof pc.multicall === 'function') {
       const calls = list.map(t => t.native ? { address: c.multicall3, abi: MC3_ABI, functionName: 'getEthBalance', args: [address] } : { address: t.address, abi: erc20Abi, functionName: 'balanceOf', args: [address] });
       const r = await pc.multicall({ contracts: calls, multicallAddress: c.multicall3, allowFailure: true });
+      // A3 (0.2.9): with allowFailure, viem reports a transport failure (both RPCs down, 429, timeout) as "failure" for every call, which
+      // used to become 0 for every coin. Every call failed = the network did not answer: throw, so the caller shows last known / unknown.
+      // One odd token that reverts on its own still reads as 0.
+      if (r.length && r.every(x => !x || x.status !== 'success')) throw (r[0] && r[0].error) || new Error(c.name + ': no RPC answered');
       return r.map(x => (x && x.status === 'success' && typeof x.result === 'bigint' ? x.result : 0n));
     }
     return Promise.all(list.map(t => balanceOf(pc, c, t, address)));
@@ -1332,15 +1345,37 @@ export function createEngine(opts = {}) {
       if (!token) return { ...base, status: 'soon', token: null, tier: null, perks: perksFor(null, S.ptsLevel) };
       const cached = S.pass && S.pass.token === token ? S.pass : null;
       if (!cached || o && o.refresh === true || now() - cached.at > PASS_CACHE_MS) {
-        try { S.pass = await readPass(token); await save('pass'); emit('pass', { tier: S.pass.tier }); }
-        catch (e) { if (!cached) return { ...base, status: 'error', token, tier: null, perks: perksFor(null, S.ptsLevel), message: 'Could not read Robinhood Chain. Try again later.' }; }
+        try { S.pass = await readPass(token); passFailAt = 0; await save('pass'); emit('pass', { tier: S.pass.tier }); }
+        catch (e) { passFailAt = now(); if (!cached) return { ...base, status: 'error', token, tier: null, perks: perksFor(null, S.ptsLevel), message: 'Could not read Robinhood Chain. Try again later.' }; }
       }
       const p = S.pass, idx = TIERS.findIndex(x => x.id === p.tier), nx = TIERS[idx + 1] || null;
-      return { ...base, status: 'ok', token, tier: p.tier, pct: p.pct, balance: p.balance, supply: p.supply, at: p.at, stale: now() - p.at > PASS_CACHE_MS,
+      // A3: a failed re-read keeps the last tier (perks do not flicker on launch day) but says it is stale
+      return { ...base, status: 'ok', token, tier: p.tier, pct: p.pct, balance: p.balance, supply: p.supply, at: p.at, stale: now() - p.at > PASS_CACHE_MS || passFailAt > p.at,
         next: nx ? nx.id : null, toNextPct: nx ? Math.max(0, Number((nx.minPct - p.pct).toFixed(6))) : null, perks: perksFor(p.tier, S.ptsLevel), linkable: !!p.top && !!p.tier };
     },
     // bg.js only (not a panel method): the token address announced by our server feed, used while PASS_TOKEN in pass.js is still null
-    async _setPassToken(a) { await ready; if ((opts.passToken !== undefined ? opts.passToken : PASS_TOKEN) || !isAddress(String(a))) return { ok: false }; const t = getAddress(String(a)); if (S.passToken !== t) { S.passToken = t; S.pass = null; await save('passToken', 'pass'); } tideToken(); return { ok: true }; },
+    // sig: the owner's offline Ed25519 signature of the address (tools/tide-sign.mjs). Without a valid one the address is ignored: BAD_SIG.
+    async _setPassToken(a, sig) {
+      await ready; if ((opts.passToken !== undefined ? opts.passToken : PASS_TOKEN) || !isAddress(String(a))) return { ok: false };
+      if (!verifyTideSig(String(a), sig, tidePub())) return { ok: false, code: 'BAD_SIG' };
+      const t = getAddress(String(a)); if (S.passToken !== t || S.passTokenSig !== sig) { if (S.passToken !== t) S.pass = null; S.passToken = t; S.passTokenSig = sig; await save('passToken', 'passTokenSig', 'pass'); }
+      tideToken(); return { ok: true };
+    },
+    // Hub "Check a token": is this Robinhood Chain address the official TIDE? Otherwise its symbol and name from the chain and whether they imitate TIDE.
+    async tideCheck(addr) {
+      await ready; const a = String(addr == null ? '' : addr).trim(); if (!ADDR_RE.test(a)) return err('BAD_ARG', 'Paste a 0x address (42 characters).');
+      const off = passTokenOf(), base = { ok: true, address: getAddress(a), live: !!off, official: !!off && off.toLowerCase() === a.toLowerCase() };
+      if (base.official) return { ...base, symbol: TIDE.symbol, name: TIDE.name };
+      const c = chainById(PASS_CHAIN), pc = c && rpcFor(c); let symbol = null, name = null, code = null;
+      try {
+        code = await pc.getCode({ address: base.address });
+        if (code && code !== '0x') {
+          const rd = fn => pc.readContract({ address: base.address, abi: [{ type: 'function', name: fn, stateMutability: 'view', inputs: [], outputs: [{ type: 'string' }] }], functionName: fn }).then(x => cleanText(x, 40), () => null);
+          [symbol, name] = await Promise.all([rd('symbol'), rd('name')]);
+        }
+      } catch (e) { return { ...base, symbol: null, name: null, contract: null, lookalike: null, rpc: false }; }
+      return { ...base, contract: !!code && code !== '0x', symbol, name, lookalike: looksLikeTide(symbol, name) };
+    },
     // bg.js only: agent payments and swaps sent FROM this one address (the linked Tide Points address), settled, with a hash, newer than sinceMs.
     // Hashes of other accounts never leave the device. Each { chain, hash }.
     async pointsClaims(address, sinceMs) {
@@ -1406,8 +1441,16 @@ export function createEngine(opts = {}) {
           const pc = rpcFor(c);
           const vals = await balancesOf(pc, c, TOKENS[c.id], w.address), r = {};
           TOKENS[c.id].forEach((t, i) => { r[t.symbol] = vals[i]; const b = fmt(vals[i], t.decimals); if (b > 0) assets.push({ chain: c.id, chainName: c.name, symbol: t.symbol, balance: b, usd: t.usd ? b * t.usd : 0, priceUsd: t.usd || 0 }); });
-          raw[c.id] = r;
-        } catch (e) { errors.push({ chain: c.id, message: c.name + ' did not answer. Try again.' }); }
+          raw[c.id] = r; evmBal[w.id + ':' + c.id] = { at: now(), vals: r };
+        } catch (e) {
+          // 0.2.9 (A3): both RPCs of a network down (e.g. Robinhood Chain on TIDE launch day). The coins must not vanish as if they were 0:
+          // the last balances read in this session are shown, marked stale; no fresh read = an error the panel shows above the list.
+          const k = evmBal[w.id + ':' + c.id];
+          if (k) {
+            for (const t of TOKENS[c.id]) { const v = k.vals[t.symbol]; if (typeof v !== 'bigint' || !(v > 0n)) continue; const b = fmt(v, t.decimals); assets.push({ chain: c.id, chainName: c.name, symbol: t.symbol, balance: b, usd: t.usd ? b * t.usd : 0, priceUsd: t.usd || 0, stale: true, staleAt: k.at }); }
+            errors.push({ chain: c.id, message: c.name + ' did not answer: balances from ' + new Date(k.at).toISOString().slice(11, 16) + ' UTC shown.', stale: true, at: k.at });
+          } else errors.push({ chain: c.id, message: c.name + ' did not answer. Balances on it are unknown, not zero. Try again.', down: true });
+        }
       })), nxBalances(w, assets, errors)]);
       // non-EVM: only answers read during this call (not the last known ones) take part in the comparison
       for (const c of NONEVM) { const x = nxBal[w.id + ':' + c.id]; if (x && x.at >= t0 && x.vals) { const r = {}; for (const k of Object.keys(x.vals)) if (k[0] !== '_' && typeof x.vals[k] === 'bigint') r[k] = x.vals[k]; raw[c.id] = r; } }
