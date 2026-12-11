@@ -1,3 +1,4 @@
 test/.testnet-wallet.json
 release/
 test/.mainnet-proof-wallet.json
+tools/out/
