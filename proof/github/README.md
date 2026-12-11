@@ -2,20 +2,20 @@
 
 A refusal sends nothing, so there is no transaction to look up. These 25 steps are therefore run by **GitHub Actions**, not by us: the extension is built from the public code and driven in Chromium on a wallet created for the run and left **empty**. The owner’s clicks (Cancel, Approve, Pause, Stop all, Kill) are made in the wallet panel. After every step the agent wallet’s nonce is read from Ethereum mainnet; a refusal must leave it unchanged.
 
-**Latest run: all passed, 25/25 steps, nonce moved on 0 of 25.** Extension 0.2.9, 2026-12-11T12:41:55.872Z.
+**Latest run: all passed, 25/25 steps, nonce moved on 0 of 25.** Extension 0.3.0, 2026-12-11T15:51:36.851Z.
 
 ## Check it without a GitHub login
 
 Every link below is public JSON or a raw file; no account is needed.
 
-1. The result file GitHub signed: [latest.json](latest.json) ([raw](https://raw.githubusercontent.com/TideEdmund/Tide-Wallet/main/proof/github/latest.json)). Its SHA-256 is `05068f11f701b7d15442804c6a512d0533fa21acdbc376274ede9f38de8d1bce`.
-2. The signature for exactly that SHA-256, from GitHub’s attestation API: [api.github.com/repos/TideEdmund/Tide-Wallet/attestations/sha256:05068f11f701…](https://api.github.com/repos/TideEdmund/Tide-Wallet/attestations/sha256:05068f11f701b7d15442804c6a512d0533fa21acdbc376274ede9f38de8d1bce). The signed statement names this workflow (`.github/workflows/proof.yml`) and commit `b773b14`.
-3. The same signature in the public Sigstore transparency log, entry 4346662223: [rekor.sigstore.dev](https://rekor.sigstore.dev/api/v1/log/entries?logIndex=4346662223) · [search.sigstore.dev](https://search.sigstore.dev/?logIndex=4346662223).
-4. The run itself and its status: [api.github.com/repos/TideEdmund/Tide-Wallet/actions/runs/48784356391](https://api.github.com/repos/TideEdmund/Tide-Wallet/actions/runs/48784356391) · [steps](https://api.github.com/repos/TideEdmund/Tide-Wallet/actions/runs/48784356391/jobs) · [run page](https://github.com/TideEdmund/Tide-Wallet/actions/runs/48784356391).
+1. The result file GitHub signed: [latest.json](latest.json) ([raw](https://raw.githubusercontent.com/TideEdmund/Tide-Wallet/main/proof/github/latest.json)). Its SHA-256 is `61587e42051003daf25bd9f601fcef6aca9f0488a8045ce0b17937cfa7ec6da4`.
+2. The signature for exactly that SHA-256, from GitHub’s attestation API: [api.github.com/repos/TideEdmund/Tide-Wallet/attestations/sha256:61587e420510…](https://api.github.com/repos/TideEdmund/Tide-Wallet/attestations/sha256:61587e42051003daf25bd9f601fcef6aca9f0488a8045ce0b17937cfa7ec6da4). The signed statement names this workflow (`.github/workflows/proof.yml`) and commit `09987ce`.
+3. The same signature in the public Sigstore transparency log, entry 4348175553: [rekor.sigstore.dev](https://rekor.sigstore.dev/api/v1/log/entries?logIndex=4348175553) · [search.sigstore.dev](https://search.sigstore.dev/?logIndex=4348175553).
+4. The run itself and its status: [api.github.com/repos/TideEdmund/Tide-Wallet/actions/runs/48817875263](https://api.github.com/repos/TideEdmund/Tide-Wallet/actions/runs/48817875263) · [steps](https://api.github.com/repos/TideEdmund/Tide-Wallet/actions/runs/48817875263/jobs) · [run page](https://github.com/TideEdmund/Tide-Wallet/actions/runs/48817875263).
 
 With the GitHub CLI: `curl -sLO https://raw.githubusercontent.com/TideEdmund/Tide-Wallet/main/proof/github/latest.json && gh attestation verify latest.json -R TideEdmund/Tide-Wallet`.
 
-**Which wallet.** `0x451Ae6e8661A57777576176554d1D9F345c12517` is the throwaway empty wallet of this run; a new one is made every run, so its nonce is always 0. The agent wallet of the real-money mainnet proof is a different one, `0x17486CacfBbAb46b1Aa7A56f71DC00E5470dFB43` ([Etherscan](https://etherscan.io/address/0x17486CacfBbAb46b1Aa7A56f71DC00E5470dFB43), [PROOF.md](../PROOF.md)): its nonce counts the paid steps.
+**Which wallet.** `0x2356a72187fe39cAc5b33f5e39cAB97c6A32896E` is the throwaway empty wallet of this run; a new one is made every run, so its nonce is always 0. The agent wallet of the real-money mainnet proof is a different one, `0x17486CacfBbAb46b1Aa7A56f71DC00E5470dFB43` ([Etherscan](https://etherscan.io/address/0x17486CacfBbAb46b1Aa7A56f71DC00E5470dFB43), [PROOF.md](../PROOF.md)): its nonce counts the paid steps.
 
 ## The 25 steps
 
