@@ -1693,3 +1693,7 @@ a.tw-btn svg { width: 15px; height: 15px; }
 .tw-tide-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #2a97b8, #7fe3ff); }
 .tw-tide-links { display: flex; flex-wrap: wrap; gap: 8px; }
 .tw-tide-note { font-size: 11.5px; }
+
+/* remove mark in removable chips (allowed APIs): its own gap, never glued to the host name */
+.tw-chip-x { display: inline-block; margin-left: 7px; font-size: 1.05em; line-height: 1; opacity: .7; }
+.tw-chip:hover .tw-chip-x, .tw-chip:focus-visible .tw-chip-x { opacity: 1; }

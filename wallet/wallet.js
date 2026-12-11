@@ -3038,7 +3038,7 @@
         var list = a.x402Apis || [];
         var chips = h('div', { class: 'tw-chips', role: 'group', 'aria-label': 'APIs this agent may pay', 'data-tw': 'x402-apis' }, list.length ? list.map(function (d) {
           return h('button', { type: 'button', class: 'tw-chip', 'aria-pressed': 'true', 'data-tw': 'x402-api', 'data-api': d, disabled: a.killed, 'aria-label': d + ': allowed. Remove',
-            onclick: function () { Promise.resolve(api.updateAgent(id, { x402Apis: list.filter(function (x) { return x !== d; }) })).then(function (r) { if (!r || !r.ok) toast(plainErr(r)); }); } }, [h('span', { class: 'tw-mono', text: d }), h('span', { 'aria-hidden': 'true', text: ' ×' })]);
+            onclick: function () { Promise.resolve(api.updateAgent(id, { x402Apis: list.filter(function (x) { return x !== d; }) })).then(function (r) { if (!r || !r.ok) toast(plainErr(r)); }); } }, [h('span', { class: 'tw-mono', text: d }), h('span', { class: 'tw-chip-x', 'aria-hidden': 'true', text: '×' })]);
         }) : [h('small', { class: 'tw-muted', text: 'None yet: the first payment to an API waits for you.' })]);
         var inp = h('input', { class: 'tw-in tw-mono', placeholder: 'api.example.com', 'aria-label': 'Allow an API by its host name', 'data-tw': 'x402-add-in', autocomplete: 'off', spellcheck: 'false' });
         var addB = btn('Allow', function () {
