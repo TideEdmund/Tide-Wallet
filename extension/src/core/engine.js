@@ -1513,12 +1513,29 @@ export function createEngine(opts = {}) {
       // a mixed-case address = EIP-55 checksummed: a one-letter typo is caught here, before signing
       if (/[a-f]/.test(String(i.to).slice(2)) && /[A-F]/.test(String(i.to).slice(2)) && !isAddress(String(i.to), { strict: true })) return err('BAD_ARG', 'Address checksum does not match (EIP-55). Check every character, or paste it again.');
       const to = getAddress(i.to);
+      let wrapNote = null;
       if (to.toLowerCase() === w.address.toLowerCase()) return err('BAD_ARG', 'You are sending to the same account.');
+      // 0.3.0: a token's own contract address is never a recipient: tokens sent there are lost for good (the commonest newcomer loss)
+      { const tk = (TOKENS[c.id] || []).find(x => x.address && x.address.toLowerCase() === to.toLowerCase());
+        // the network coin sent to its own wrapped-coin contract (ETH -> WETH) is not lost: the contract wraps it for the sender
+        const wraps = tk && t.native && tk.symbol === 'W' + c.symbol;
+        if (tk && !wraps) return err('BAD_ARG', 'This is the address of the ' + tk.symbol + ' token contract itself, not a person\'s account. Anything sent there is lost for good. Send to the account address of the person or exchange instead.');
+        if (wraps) wrapNote = 'This is the ' + tk.symbol + ' contract: sending ' + c.symbol + ' to it turns it into ' + tk.symbol + ' in this same account, nothing goes to another person.'; }
       const s = amountStr(i.amount, t.decimals); if (!s) return err('BAD_ARG', 'Enter an amount above zero.');
       const raw = parseUnits(s, t.decimals);
       let q; try { q = await quoteTx(c, t, w.address, to, raw); } catch (e) { return err('RPC', (e.shortMessage || 'The network did not answer.') + ' Nothing was sent.'); }
       const out = { id: uid('tq'), kind: 'transfer', at: now(), ttlSec: 60, walletId: w.id, chain: c.id, asset: t.symbol, to, amount: Number(s), valueUsd: t.usd ? Number(s) * t.usd : 0,
         fee: { gasUsd: 0, gasNative: fmt(q.feeWei, 18), l1Native: fmt(q.l1Fee || 0n, 18), symbol: c.symbol, type: q.gasPrice != null ? 'legacy' : 'eip1559' }, mainnet: !c.testnet, chainId: c.chainId, warnings: [], errors: [] };
+      // 0.3.0: a recipient that is a token contract not on our list (a new token, a lookalike TIDE): warn, best effort (one read, no failure if it does not answer)
+      if (wrapNote) out.warnings.push(wrapNote);
+      else try {
+        const pc = rpcFor(c), code = await pc.getCode({ address: to });
+        if (code && code !== '0x') {
+          let sym = null; try { sym = cleanText(await pc.readContract({ address: to, abi: erc20Abi, functionName: 'symbol' }), 12); } catch (e) { /* not a token */ }
+          if (sym) out.warnings.push('This address is a token contract (' + sym + '), not a person\'s account. Tokens sent to a token contract are almost always lost.' + (looksLikeTide(sym, '') ? ' It also calls itself ' + sym + ' to look like TIDE: it is not the official one.' : ''));
+          else out.warnings.push('This address is a contract, not a regular account. Send only if you know it accepts ' + t.symbol + '.');
+        }
+      } catch (e) { /* the check is best effort */ }
       if (raw > q.bal) out.errors.push('Not enough ' + t.symbol + '.');
       if ((t.native ? raw + q.feeWei : q.feeWei) > q.nat) out.errors.push('Not enough ' + coinWord(c) + ' on ' + c.name + ' for the network fee.');
       quotes[out.id] = { ...out, raw, q };
@@ -2107,6 +2124,10 @@ export function createEngine(opts = {}) {
         }
         if (lv && lv.usd != null) { m[tk.symbol] = llama(); return; }
         if (ref && Number.isFinite(ref.usd) && ref.usd > 0) { m[tk.symbol] = { usd: ref.usd, ch24: Number.isFinite(ref.ch24) ? ref.ch24 : null, src: 'ref' }; return; }
+        if (tk.official && typeof opts.tidePrice === 'function') {            // 0.3.0: the official TIDE, priced by our server from Pons (no 24h change: launch-day prices jump)
+          let tp = null; try { tp = await opts.tidePrice(); } catch (e) { /* no price */ }
+          if (tp && String(tp.token).toLowerCase() === String(tk.address).toLowerCase() && Number.isFinite(tp.usd) && tp.usd > 0) { m[tk.symbol] = { usd: tp.usd, ch24: null, src: 'pons', at: tp.at, stale: !!tp.stale }; return; }
+        }
         if (!c.testnet && !tk.native) { m[tk.symbol] = { usd: null, ch24: null, src: null, why: lv ? lv.why : 'no_price' }; return; }   // mainnet: the pool is queried only for the native coin
         let r; try { r = await poolPrice(c, tk); } catch (e) { m[tk.symbol] = { usd: null, ch24: null, src: null, why: 'rpc' }; return; }
         if (r.usd == null) { m[tk.symbol] = { usd: null, ch24: null, src: null, why: r.why }; return; }

@@ -27,7 +27,8 @@ function chain() {                                       // a fake network for a
   const rpc = c => ({
     getChainId: async () => net.chainIds[c.id] ?? c.chainId,
     getBalance: async ({ address }) => net.eth[c.id + address.toLowerCase()] ?? 0n,
-    readContract: async ({ functionName, args }) => functionName === 'allowance' ? (net.allow[c.id + args[0].toLowerCase()] ?? 0n) : (net.usdc[c.id + args[0].toLowerCase()] ?? 0n),
+    getCode: async ({ address }) => (net.code || {})[address.toLowerCase()] || '0x',
+    readContract: async ({ address, functionName, args }) => functionName === 'symbol' ? (() => { const v = (net.sym || {})[address.toLowerCase()]; if (v == null) throw new Error('revert'); return v; })() : functionName === 'allowance' ? (net.allow[c.id + args[0].toLowerCase()] ?? 0n) : (net.usdc[c.id + args[0].toLowerCase()] ?? 0n),
     simulateContract: async ({ args }) => { const q = args[0]; if (net.down) throw new Error('fetch failed'); if (net.noPools) throw new Error('no pool'); if (net.maxIn != null && q.amountIn > net.maxIn) throw new Error('not enough liquidity'); if (net.priceX) return { result: [quoteOut(c, q.tokenIn, q.amountIn, q.fee) * BigInt(net.priceX), 0n, 0, 0n] }; return { result: [quoteOut(c, q.tokenIn, q.amountIn, q.fee), 0n, 0, 0n] }; },
     estimateFeesPerGas: async () => ({ maxFeePerGas: 2_000_000_000n, maxPriorityFeePerGas: 1_000_000_000n }),
     estimateGas: async ({ to, data }) => { if (net.swapRevert && to && to.toLowerCase() === DEX[c.id].router.toLowerCase()) throw new Error('Too little received'); return data ? 60000n : 21000n; },
@@ -100,6 +101,31 @@ test('balances: per chain and token, USDC counted in USD, RPC errors reported', 
   const b = await E.getBalances();
   assert.deepEqual(b.assets.map(a => [a.chain, a.symbol, a.balance]), [['base-sepolia', 'ETH', 1.5], ['base-sepolia', 'USDC', 20]]);
   assert.equal(b.totalUsd, 20); assert.equal(b.errors.length, 0);
+});
+
+test('0.3.0 send: a token contract is never a recipient; other contracts get a warning', async () => {
+  const { E, net } = await setup(); await E.importVault(PHRASE, PW);
+  fund(net, 'base-sepolia', ADDR0, 0.01, 50);
+  const usdc = TOKENS['base-sepolia'][1].address;
+  const r = await E.transferQuote({ chain: 'base-sepolia', asset: 'USDC', to: usdc, amount: 1 });
+  assert.equal(r.code, 'BAD_ARG'); assert.match(r.message, /USDC token contract itself/);
+  const lower = await E.transferQuote({ chain: 'base-sepolia', asset: 'ETH', to: usdc.toLowerCase(), amount: 0.001 });
+  assert.equal(lower.code, 'BAD_ARG', 'any spelling of the address');
+  const fake = '0x' + '77'.repeat(20), box = '0x' + '88'.repeat(20);
+  net.code = { [fake]: '0x6001', [box]: '0x6001' }; net.sym = { [fake]: 'T1DE' };
+  const f = await E.transferQuote({ chain: 'base-sepolia', asset: 'USDC', to: fake, amount: 1 });
+  assert.equal(f.errors.length, 0); assert.match(f.warnings.join(' '), /token contract \(T1DE\).*not the official one/);
+  const b = await E.transferQuote({ chain: 'base-sepolia', asset: 'USDC', to: box, amount: 1 });
+  assert.match(b.warnings.join(' '), /is a contract, not a regular account/);
+  const p = await E.transferQuote({ chain: 'base-sepolia', asset: 'USDC', to: PEER, amount: 1 });
+  assert.equal(p.warnings.length, 0, 'a regular account gets no warning');
+  // ETH to the network's own WETH contract wraps it: allowed, with a plain note; a token sent there is still refused
+  const W = '0x' + '99'.repeat(20); TOKENS['base-sepolia'].push({ symbol: 'WETH', name: 'Wrapped Ether', decimals: 18, address: W, rank: 9 });
+  try {
+    const w = await E.transferQuote({ chain: 'base-sepolia', asset: 'ETH', to: W, amount: 0.001 });
+    assert.equal(w.errors.length, 0); assert.match(w.warnings.join(' '), /turns it into WETH in this same account/);
+    assert.equal((await E.transferQuote({ chain: 'base-sepolia', asset: 'USDC', to: W, amount: 1 })).code, 'BAD_ARG');
+  } finally { TOKENS['base-sepolia'].pop(); }
 });
 
 test('send: quote checks, signs once with the right chain and data, no double spend', async () => {

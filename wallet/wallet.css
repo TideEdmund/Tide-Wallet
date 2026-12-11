@@ -1724,3 +1724,5 @@ a.tw-btn svg { width: 15px; height: 15px; }
 .tw-tide-live { display: grid; gap: 4px; margin-bottom: 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--tw-live) 45%, transparent); background: color-mix(in srgb, var(--tw-live) 12%, transparent); }
 .tw-tide-live small { font-size: 12px; opacity: .85; }
 .tw-tide-fresh { margin: 6px 0; padding: 8px 10px; border-radius: 10px; font-size: 12.5px; color: var(--tw-bad); background: color-mix(in srgb, var(--tw-bad) 12%, transparent); }
+/* A3: the network notice must show the whole sentence (which network, since when), never an ellipsis */
+.tw-net-down .tw-li-main small { white-space: normal; overflow: visible; text-overflow: clip; display: block; line-height: 1.35; }

@@ -2,7 +2,7 @@
 // TIDE is not live (pass.js PASS_TOKEN null): the pass says Soon and reads no chain. Run: npm run build && NODE_PATH=<…> node test/e2e-hub.cjs
 const { chromium } = require('playwright'); const path = require('path'); const os = require('os'); const fs = require('fs');
 const DIST = path.resolve(__dirname, '../dist');
-const NSLIDES = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../server/chat-proxy/hub/news.json'), 'utf8')).slides.length;   // the bundled feed decides how many
+const NSLIDES = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../server/chat-proxy/hub/news.json'), 'utf8')).slides.filter(x => x.id !== 'tide-live').length;   // the bundled feed decides how many (the launch slide waits for a verified live TIDE)
 let pass = 0, fail = 0; const ok = (n, c, d) => { if (c) pass++; else fail++; console.log((c ? 'ok   ' : 'FAIL ') + n + (c ? '' : ' ' + JSON.stringify(d === undefined ? '' : d).slice(0, 300))); };
 (async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-ext-'));
@@ -21,6 +21,7 @@ let pass = 0, fail = 0; const ok = (n, c, d) => { if (c) pass++; else fail++; co
     ok('banner under the network picker', await p.evaluate(() => { const n = document.querySelector('[data-tw=net-pick]'), a = document.querySelector('[data-tw=hub-ad]'); return a.getBoundingClientRect().top >= n.getBoundingClientRect().bottom - 1; }));
     await p.waitForSelector('.tw-hubcar', { timeout: 15000 });
     ok('banner: image carousel from the bundled feed, ' + NSLIDES + ' slides', await p.locator('[data-tw=hub-slide]').count() === NSLIDES);
+    ok('0.3.0: no launch slide before this wallet has verified TIDE live', await p.locator('[data-tw=hub-slide] img[src$="slide-4.webp"]').count() === 0);
     ok('banner: slides are images inside the package', (await p.$$eval('[data-tw=hub-slide] img', l => l.map(i => i.naturalWidth > 0 && new URL(i.src).protocol === 'chrome-extension:'))).every(Boolean));
     ok('banner: each slide has a readable label', /Tide Pass/.test(await p.getAttribute('[data-tw=hub-slide]:first-child', 'aria-label')));
     await p.mouse.move(2, 2); await p.waitForTimeout(5800);

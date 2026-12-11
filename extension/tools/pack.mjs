@@ -12,6 +12,12 @@ if (man.manifest_version !== 3) bad.push('manifest_version must be 3');
 if (/http:\/\/(localhost|127\.0\.0\.1)/.test(man.content_security_policy.extension_pages)) bad.push('CSP has a localhost chat proxy: pack builds with --release');
 if ((man.host_permissions || []).some(h => /localhost|127\.0\.0\.1/.test(h))) bad.push('host_permissions has localhost: pack builds with --release');
 if (fs.readFileSync(path.join(D, 'panel.js'), 'utf8').includes('Skip this step')) bad.push('panel.js has the testing Skip button: pack builds with --release');
+// 0.3.0: a store package without our server has no assistant, no Hub, no TIDE card and no TIDE price. That happened once by mistake
+// (npm run pack without CHAT_PROXY); now it needs to be asked for: PACK_OFFLINE=1.
+const PROD = 'https://api.tidewallet.cc';
+if (!man.content_security_policy.extension_pages.split(/\s+/).includes(PROD + ';') && !man.content_security_policy.extension_pages.split(/[\s;]+/).includes(PROD) && process.env.PACK_OFFLINE !== '1')
+  bad.push('no ' + PROD + ' in the CSP: build with CHAT_PROXY=' + PROD + ' npm run pack (or PACK_OFFLINE=1 for a build without the server)');
+if (!fs.readFileSync(path.join(D, 'bg.js'), 'utf8').includes(PROD) && process.env.PACK_OFFLINE !== '1') bad.push('bg.js has no ' + PROD + ': same cause');
 if (!man.description || man.description.length > 132) bad.push('description must be 1..132 chars, now ' + (man.description || '').length);
 if (man.name.length > 75) bad.push('name > 75 chars');
 for (const s of ['16', '32', '48', '128']) if (!fs.existsSync(path.join(D, man.icons[s]))) bad.push('icon ' + s + ' missing');

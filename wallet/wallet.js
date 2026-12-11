@@ -345,6 +345,7 @@
     function agoTxt(t) { var m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; }
     function priceSrc(pi) {
       var src = pi && typeof pi === 'object' ? pi.src : pi;
+      if (src === 'pons') return 'price: Pons (bonding curve or pool), via tidewallet.cc' + (pi.at ? ' · ' + agoTxt(pi.at) : '') + (pi.stale ? ' · stale' : '');
       if (src === 'llama') return 'price: DefiLlama' + (pi.at ? ' · ' + agoTxt(pi.at) : '') + (pi.stale ? ' · stale (network did not answer)' : '') + (pi.depeg ? ' · off its $1 peg' : '');
       var test = !pi || typeof pi !== 'object' || pi.test !== false;
       return src === 'pool' ? (test ? 'test pool rate' : 'Uniswap pool rate') : src === 'ref' ? 'sample price (demo)' : src === 'peg' ? (test ? 'test USDC counted as $1' : 'USDC counted as $1') : 'demo price';
@@ -445,10 +446,19 @@
       applyFx(); if (inside && !sheet && !W.contains(document.activeElement)) focusView();
     }
     function guardList(r) { return Array.isArray(r) ? null : (r && r.code === 'LOCKED' ? 'LOCKED' : plainErr(r)); }
-    function loadBal() { if (S.state.locked) return Promise.resolve(); return api.getBalances().then(function (r) { if (dead) return; if (r && r.ok === false) { if (r.code !== 'LOCKED') S.balErr = plainErr(r); } else { S.bal = r; S.balErr = null; } notify('bal'); }, function () { S.balErr = 'Balances did not load.'; notify('bal'); }); }
+    function loadBal() { if (S.state.locked) return Promise.resolve(); return api.getBalances().then(function (r) { if (dead) return; if (r && r.ok === false) { if (r.code !== 'LOCKED') S.balErr = plainErr(r); } else { S.bal = r; S.balErr = null; tokGap(r); rhSeen(r); } notify('bal'); }, function () { S.balErr = 'Balances did not load.'; notify('bal'); }); }
     function loadAgents() { if (S.state.locked) return Promise.resolve(); return api.listAgents().then(function (r) { if (dead) return; var e = guardList(r); if (e === 'LOCKED') return; if (e) S.agErr = e; else { S.agents = r; S.agErr = null; } notify('agents'); }, function () { S.agErr = 'Agents did not load.'; notify('agents'); }); }
     function loadActs() { if (S.state.locked) return Promise.resolve(); return api.getActivity(80).then(function (r) { if (dead) return; var e = guardList(r); if (e === 'LOCKED') return; if (e) S.actErr = e; else { freshActs(r); S.acts = r; S.actErr = null; txbSync(r); } notify('acts'); if (!S.awayDone && S.acts) { S.awayDone = 1; away(); } }, function () { S.actErr = 'Activity did not load.'; notify('acts'); }); }
     function loadWallets() { if (S.state.locked) return Promise.resolve(); return api.listWallets().then(function (r) { if (dead || !Array.isArray(r)) return; S.wallets = r; notify('wallets'); }); }
+    // the last ETH balance on Robinhood Chain this panel read (for the "last known" line of the TIDE gas hint)
+    function rhSeen(r) { if (!r || !r.assets || (r.errors || []).some(function (e) { return e && e.chain === 'robinhood'; })) return; var a = r.assets.filter(function (x) { return x.chain === 'robinhood' && x.symbol === 'ETH'; })[0]; S.rhEth = { v: a ? a.balance : 0, at: Date.now() }; }
+    // a token that joined the list after it was loaded (the official TIDE, added once its signature checks out) would show a letter
+    // instead of its logo: reload the list once per new symbol
+    var tokAsked = {};
+    function tokGap(r) {
+      var miss = ((r && r.assets) || []).filter(function (a) { var k = a.chain + ':' + a.symbol; return S.tokens[a.chain] && !tokOf(a.chain, a.symbol) && !tokAsked[k] && (tokAsked[k] = 1); });
+      if (miss.length) loadTokens();
+    }
     function loadTokens() { return Promise.all(chains.map(function (c) { return api.listTokens(c.id, '').then(function (l) { S.tokens[c.id] = cleanToks(l); }); })).then(function () { loadFavs(); notify('tokens'); }); }
     // ui6: "Ether (test)", "Dai Stablecoin (demo)" → "Ether", "Dai Stablecoin" on screen (engine and registry unchanged; the network is called Sepolia anyway)
     function cleanToks(l) { if (!REALMODE || !Array.isArray(l)) return l; return l.map(function (t) { return t && typeof t.name === 'string' && /\((?:test|demo)\)\s*$/i.test(t.name) ? Object.assign({}, t, { name: t.name.replace(/\s*\((?:test|demo)\)\s*$/i, '') }) : t; }); }
@@ -2818,7 +2828,7 @@
               nx && chainObj(q.chain) && chainObj(q.chain).memo ? ['Memo', q.memo ? q.memo.value + (q.memo.type === 'id' ? ' (ID)' : ' (text)') : 'none', 'confirm-memo', 'tw-mono'] : null,
               ['Total', totalTxt, 'confirm-total']]),
             nx ? h('div', { class: 'tw-notes', 'data-tw': 'confirm-notes' }, noteEls(q.notes)) : null,
-            nx && q.warnings && q.warnings.length ? h('div', { class: 'tw-notes' }, q.warnings.map(function (x) { return h('div', { class: 'tw-warn', role: 'status', text: x }); })) : null,
+            q.warnings && q.warnings.length ? h('div', { class: 'tw-notes' }, q.warnings.map(function (x) { return h('div', { class: 'tw-warn', role: 'status', text: x }); })) : null,
             firstSendWarn(q.chain),
             own ? null : h('div', { class: 'tw-warn', text: ct ? 'Saved contact “' + ct.name + '”, not one of your accounts. Sends cannot be undone.' : 'This address is not one of your accounts. Sends cannot be undone.' }), h('div', { class: 'tw-gap' }), msg,
             holdConfirm('Hold to send', 'Sending…', 'Send now', function () {
@@ -3812,12 +3822,13 @@
         if (TD.marketCap != null) rows.push(h('p', { class: 'tw-mono', text: 'Market cap ' + tnum(TD.marketCap) + ' ' + q + (TD.marketCapUsd != null ? ' · $' + tnum(TD.marketCapUsd) : '') }));
         rows.push(h('div', { class: 'tw-tide-links' }, [
           h('a', { class: 'tw-btn is-small is-main', href: TD.links.pons, target: '_blank', rel: 'noopener noreferrer', 'data-tw': 'tide-pons', text: 'Open on Pons' }),
-          h('a', { class: 'tw-btn is-small is-ghost', href: TD.links.explorer, target: '_blank', rel: 'noopener noreferrer', 'data-tw': 'tide-scan', text: 'Contract' })]));
+          h('a', { class: 'tw-btn is-small is-ghost', href: TD.links.explorer, target: '_blank', rel: 'noopener noreferrer', 'data-tw': 'tide-scan', title: 'Open the TIDE contract on Robinhood Chain’s block explorer (Blockscout) and compare the address', text: 'Check on explorer' })]));
         // Tide Wallet has no window.ethereum, so it cannot connect to Pons: TIDE is bought with another wallet and sent here (0.2.9, owner's choice: link out, no in-wallet buy)
         var tw = curWallet(), ta = tw && ADDR_RE.test(tw.address) ? tw.address : '';
         if (ta) rows.push(h('div', { class: 'tw-tide-recv', 'data-tw': 'tide-recv' }, [
           h('b', { text: 'Getting TIDE into Tide Wallet' }),
           h('p', { class: 'tw-muted', text: 'Tide Wallet does not connect to Pons. Buy there with a wallet that does, then send TIDE to this account on Robinhood Chain. Fees on Robinhood Chain are paid in ETH on that network.' }),
+          h('p', { class: 'tw-muted', 'data-tw': 'tide-only-checked', text: 'This wallet lists only checked tokens, and TIDE only at the signed address. A “TIDE” that shows up somewhere else and not here is not ours.' }),
           h('div', { class: 'tw-tide-addr' }, [h('span', { class: 'tw-mono', 'data-tw': 'tide-recv-addr', title: ta, text: short(ta) }), copyBtn(ta, 'Address')]),
           tideGas()]));
         var tax = TD.creatorTaxBps != null ? (TD.creatorTaxBps ? ' plus a ' + +(TD.creatorTaxBps / 100).toFixed(2) + '% creator tax' : ', no creator tax') : ' plus any creator tax';
@@ -3837,12 +3848,22 @@
       // a curve buy ~133k gas, a pool buy ~248k gas, median fee about 0.000003–0.000005 ETH, the most expensive seen 0.00012 ETH.
       // Links: only Robinhood's own docs page and the canonical bridge it names (lookalike "Robinhood bridge" sites exist).
       var RH_BRIDGE_DOCS = 'https://docs.robinhood.com/chain/bridging', RH_BRIDGE = 'https://portal.arbitrum.io/bridge?destinationChain=robinhood-chain&sourceChain=ethereum', RH_FEE_ENOUGH = 0.0002;
+      // A4 + 0.3.0: while Robinhood Chain does not answer, the last ETH balance seen in this panel is shown as "last known"
+      // (with its time), with Retry; nothing known yet -> "checking", not "not known"
+      var gasRetry = 0, gasT = null;
       function tideGas() {
         var a = S.bal && (S.bal.assets || []).filter(function (x) { return x.chain === 'robinhood' && x.symbol === 'ETH'; })[0];
         var down = S.bal && (S.bal.errors || []).some(function (e) { return e && e.chain === 'robinhood'; });
-        var eth = a ? a.balance : S.bal && !down ? 0 : null, low = eth != null && eth < RH_FEE_ENOUGH;
+        if (S.bal && !down) { S.rhEth = { v: a ? a.balance : 0, at: Date.now() }; gasRetry = 0; }
+        var last = down && (a ? { v: a.balance, at: a.staleAt || (S.rhEth && S.rhEth.at) || null } : S.rhEth);
+        var eth = S.bal && !down ? (a ? a.balance : 0) : last ? last.v : null, low = eth != null && eth < RH_FEE_ENOUGH;
+        if (down && gasRetry < 3 && !gasT) gasT = setTimeout(function () { gasT = null; gasRetry++; if (!dead) loadBal(); }, 15000);   // a short outage heals itself
+        var hm = last && last.at ? new Date(last.at).toISOString().slice(11, 16) + ' UTC' : '';
+        var txt = eth == null ? (S.bal ? 'ETH on Robinhood Chain: the network did not answer, checking again.' : 'ETH on Robinhood Chain: checking…')
+          : 'ETH on Robinhood Chain: ' + (S.hideBal ? MASK : amt(eth)) + (down ? ' · last known' + (hm ? ', ' + hm : '') : '') + (low ? ' · not enough for fees yet' : ' · enough for fees');
         return h('div', { class: 'tw-tide-gas' + (low ? ' is-low' : ''), 'data-tw': 'tide-gas', 'data-low': low ? 'true' : 'false' }, [
-          h('small', { 'data-tw': 'tide-gas-bal', text: eth == null ? 'ETH on Robinhood Chain: not known right now.' : 'ETH on Robinhood Chain: ' + (S.hideBal ? MASK : amt(eth)) + (low ? ' · not enough for fees yet' : ' · enough for fees') }),
+          h('small', { 'data-tw': 'tide-gas-bal', 'data-stale': down && eth != null ? 'true' : 'false', text: txt }),
+          down ? h('button', { type: 'button', class: 'tw-btn is-small is-ghost', 'data-tw': 'tide-gas-retry', text: 'Retry', onclick: function () { gasRetry = 0; loadBal(); } }) : null,
           h('small', { class: 'tw-muted', text: 'One trade on Pons has cost about 0.000005 ETH in fees (up to 0.0001 ETH when busy); 0.001 ETH covers many. Bring ETH with the canonical Arbitrum bridge (about 10 minutes from Ethereum) or another route on Robinhood’s list. Lookalike bridge sites exist: use these links.' }),
           h('div', { class: 'tw-tide-links' }, [
             h('a', { class: 'tw-btn is-small is-ghost', href: RH_BRIDGE, target: '_blank', rel: 'noopener noreferrer', 'data-tw': 'tide-bridge', text: 'Arbitrum bridge' }),

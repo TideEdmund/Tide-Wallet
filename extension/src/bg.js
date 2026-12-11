@@ -14,7 +14,10 @@ try { chrome.storage.session.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })
 // everything else in storage.local and session, system notifications; the icon mode returns to the side panel.
 // The site bridge is removed by the 'sites' [] event (syncSites); the badge clears in the port handler.
 // mainnet prices: DefiLlama (coins.llama.fi, in CSP connect-src and host_permissions); request without the wallet address, batched by registry (engine.llamaCoins)
-const E = createEngine({ store: area('local'), session: area('session'), onWipe: wipeAll, timelockSec: 60, priceFetch: (...a) => fetch(...a) });
+const E = createEngine({ store: area('local'), session: area('session'), onWipe: wipeAll, timelockSec: 60, priceFetch: (...a) => fetch(...a),
+  // 0.3.0: the dollar price of the official TIDE from our server (/token: Pons price x ETH from DefiLlama), only for the signed, verified address
+  tidePrice: async () => { const v = tideCache && Date.now() - tideCache.at < 120000 ? tideCache.v : await HUB['tide.token']();   // reuses the Hub's answer for 2 min: the server allows 20 requests a minute per IP
+    return v && v.ok && v.status === 'live' && v.priceUsd > 0 ? { token: v.token, usd: v.priceUsd, at: v.at || Date.now(), stale: !!v.stale } : null; } });
 async function wipeAll() {
   try { await C.wipe(); } catch (e) { /* */ }
   try { await chrome.storage.local.clear(); } catch (e) { /* */ }
@@ -50,7 +53,7 @@ function cleanTide(j) {
   const c = j.curve && typeof j.curve === 'object' ? { progress: fin(j.curve.progress, 1), raised: fin(j.curve.raised, 1e15), threshold: fin(j.curve.threshold, 1e15) } : null;
   const lo = j.token.toLowerCase();
   return { ok: true, status: 'live', token: j.token, sig, symbol: sym, stage, stack: j.stack === 'v2' || j.stack === 'v3' ? j.stack : null, quote,
-    curve: stage === 'curve' && c && c.progress != null ? c : null, price: fin(j.price, 1e15), marketCap: fin(j.marketCap, 1e18), marketCapUsd: fin(j.marketCapUsd, 1e18),
+    curve: stage === 'curve' && c && c.progress != null ? c : null, price: fin(j.price, 1e15), marketCap: fin(j.marketCap, 1e18), marketCapUsd: fin(j.marketCapUsd, 1e18), priceUsd: fin(j.priceUsd, 1e9),
     supply: fin(j.supply, 1e30), creatorTaxBps: Number.isInteger(j.creatorTaxBps) ? fin(j.creatorTaxBps, 10000) : null, stale: !!j.stale, at: fin(j.at, 1e15),
     links: { pons: 'https://ponsfamily.com/launchpad/' + lo, explorer: 'https://robinhoodchain.blockscout.com/token/' + j.token } };
 }
@@ -178,7 +181,9 @@ const HUB = {
     if (CHAT_PROXY) { try { const pt = await hubLinkToken(), pp = await hubPointsToken(); const r = await fetch(CHAT_PROXY + '/hub/news', { headers: ptsHead(pt, pp), credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(15000) }); if (r.ok) news = cleanNews(await r.json()); } catch (e) { /* offline */ } }
     if (news) { if (news.pass.token) { try { await E._setPassToken(news.pass.token, news.pass.sig); } catch (e) { /* ignore */ } } await hubSet({ ...h, news, at: Date.now() }); }
     const out = news || h.news || FALLBACK_NEWS, at = news ? Date.now() : h.at || null;
-    return { ok: true, news: out, at, cached: !news, offline: !news, link: h.link && h.link.expiresAt > Date.now() ? { tier: h.link.tier, expiresAt: h.link.expiresAt } : null, server: !!CHAT_PROXY };
+    // 0.3.0: the launch slide ("tide-live") shows only once this wallet has verified the signed TIDE address itself, so the feed may list it early
+    const live = await tideLiveGet(), gated = out && Array.isArray(out.slides) ? { ...out, slides: out.slides.filter(x => x && (x.id !== 'tide-live' || live)) } : out;
+    return { ok: true, news: gated, at, cached: !news, offline: !news, link: h.link && h.link.expiresAt > Date.now() ? { tier: h.link.tier, expiresAt: h.link.expiresAt } : null, server: !!CHAT_PROXY };
   },
   async 'hub.link'() {
     if (!CHAT_PROXY) return { ok: false, code: 'OFFLINE', message: 'This build has no assistant server.' };
@@ -275,7 +280,15 @@ const toPanels = (ev, d) => ports.forEach(p => { try { p.postMessage({ ev, d });
 // ---------- badge: how many requests wait for the owner (site connections + approvals above the threshold); red, 9+ ----------
 // Trading session ("Run without me") with no pending requests: "▶" on teal and the tooltip "Agents trading until 18:40". Pending requests win: red number.
 const hhmm = t => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-async function badge() {
+// 0.3.0: one recount at a time, and a call during a recount runs one more after it. Before, two overlapping recounts could finish
+// out of order: an older one (0 waiting) overwrote the newer "1" and the badge stayed empty while a request waited.
+let badgeRun = null, badgeAgain = false;
+function badge() {
+  if (badgeRun) { badgeAgain = true; return badgeRun; }
+  badgeRun = (async () => { try { do { badgeAgain = false; await badgeOnce(); } while (badgeAgain); } finally { badgeRun = null; } })();
+  return badgeRun;
+}
+async function badgeOnce() {
   try {
     const n = await E.pendingCount(), ts = (E.getState() || {}).tradeSession || {};
     const run = !n && ts.active, tl = await tideLiveGet(), live = !n && !run && tl && !tl.seen;   // B9: "NEW" only when nothing else needs the badge

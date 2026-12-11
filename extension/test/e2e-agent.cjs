@@ -51,7 +51,7 @@ let pass = 0, fail = 0; const ok = (n, c, d) => { if (c) pass++; else fail++; co
     ok('not connected: propose refused', (await R('tide_propose', { chain: 'base-sepolia', amount: 1, to: PEER, source: 's' })).code === 'NOT_CONNECTED');
     const c = await R('tide_connect', { name: 'Shop bot', reason: 'buys data feeds' });
     ok('connect: pending until the owner decides', c.status === 'pending' && /^cn-/.test(c.requestId), c);
-    ok('badge counts the waiting request', await sw.evaluate(() => chrome.action.getBadgeText({})) === '1');
+    { let b = ''; for (let i = 0; i < 30 && b !== '1'; i++) { b = await sw.evaluate(() => chrome.action.getBadgeText({})); if (b !== '1') await panel.waitForTimeout(100); } ok('badge counts the waiting request', b === '1', b); }
 
     await panel.waitForSelector('.tm-conn', { timeout: 10000 });
     ok('panel: request shows the real origin (from Chrome), name and reason', (await panel.textContent('.tm-origin')) === A && /Shop bot/.test(await panel.textContent('.tm-conn')) && /buys data feeds/.test(await panel.textContent('.tm-conn')));

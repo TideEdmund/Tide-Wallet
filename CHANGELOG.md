@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.0 — 2026-12-11
+
+- **TIDE has a dollar value.** The official TIDE (signed address only) is priced from Pons: our server reads the curve or pool price and multiplies it by ETH from DefiLlama. The row shows it and the total counts it; the source and time are in the price tooltip. No 24-hour change: right after launch the price jumps.
+- **A token's own contract is never a recipient.** Sending to the address of a token on the wallet's list (TIDE, USDC…) is refused: whatever goes there is lost for good. A recipient that is another token contract gets a warning, and a plain *not the official one* when it calls itself like TIDE; any other contract gets a note. ETH to the network's WETH contract is allowed (it wraps). The review sheet now shows these warnings on EVM networks too.
+- **Fees on Robinhood Chain when the network does not answer.** The ETH line of the TIDE card keeps the last known amount with its time, offers *Retry* and tries again by itself three times, 15 seconds apart; before the first read it says *checking*.
+- **Launch slide.** Once the wallet has verified the signed TIDE address itself, Home's carousel shows *TIDE is live. Check the address.* (the image ships in the package; before that the slide stays hidden even if the feed lists it).
+- TIDE card: *Check on explorer* (the Blockscout page of the signed address), and a line that the wallet lists only checked tokens, so a "TIDE" sent from anywhere else never shows up.
+- Fixes: the TIDE row shows the TIDE logo (the token list now reloads when a token joins it after load); the "did not answer" notice wraps instead of cutting off the time; the icon badge could stay empty while a request waited (two recounts finished out of order: they now run one at a time).
+- Packaging: `tools/pack.mjs` refuses a store package without the `api.tidewallet.cc` server (`PACK_OFFLINE=1` to build one on purpose).
+- Privacy: once TIDE is live and while the panel is open, the TIDE price comes from `GET /token` at most every 2 minutes; the request carries nothing about you. See docs/PRIVACY.md.
+- Tests: 316 unit (new `v030.test.js`: Pons price, badge queue; `engine.test.js`: token-contract recipients, WETH); `tools/pass-live.mjs` 45 checks, `e2e-hub.cjs` 15.
+- Source: tag `v0.3.0`. Package `tide-wallet-0.3.0.zip`, SHA-256 `c1b24b9dabb66a06a3c96595dbc56843401d9f17a212622c27fbecdd04af5894`.
+
 ## 0.2.9 — 2026-12-11
 
 - **Only the signed TIDE address counts.** The team signs TIDE's address once, offline (Ed25519; the key never touches the server). The wallet ships the public key and checks the signature before it lists TIDE, marks it *Official* or builds the Pons link. An address without a valid signature (a hacked server, a DNS trick) is shown as *Address not verified*, gets no links and is never listed. `tools/tide-sign.mjs` signs and verifies; the server passes the signature in `/token` and in the Hub feed (`PASS_TOKEN_SIG`).

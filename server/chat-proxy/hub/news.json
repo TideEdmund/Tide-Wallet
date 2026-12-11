@@ -22,6 +22,20 @@
       ]
     },
     {
+      "id": "rel-0.3.0",
+      "kind": "release",
+      "date": "2026-12-11",
+      "hidden": true,
+      "title": "Tide Wallet 0.3.0",
+      "text": "TIDE gets a dollar value, and sends to a token's own contract are stopped.",
+      "bullets": [
+        "The official TIDE is priced from Pons and counted in your total",
+        "Sending to a token's own contract address is refused: whatever goes there is lost",
+        "Fees on Robinhood Chain keep the last known ETH when the network does not answer, with Retry",
+        "Fixes: the TIDE logo in the list, the network notice wraps, the icon badge no longer goes blank"
+      ]
+    },
+    {
       "id": "rel-0.2.9",
       "kind": "release",
       "date": "2026-12-11",
@@ -178,6 +192,11 @@
     }
   ],
   "slides": [
+    {
+      "id": "tide-live",
+      "img": "hub/slide-4.webp",
+      "alt": "TIDE is live. Check the address: the wallet marks only the signed one Official."
+    },
     {
       "id": "pass-soon",
       "img": "hub/slide-1.webp",

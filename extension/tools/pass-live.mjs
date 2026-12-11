@@ -87,7 +87,7 @@ try {
   console.log('stand-in TIDE: ' + TOKEN + ' · test key ' + PUB.slice(0, 8) + '… (throwaway)');
   execFileSync(process.execPath, ['build.mjs'], { cwd: ROOT, env: { ...process.env, TIDE_TEST_PUBKEY: PUB, TIDE_TEST_RH_RPC: RELAY + RPC_PATH }, stdio: 'pipe' });
   relay = await startRelay();
-  ctx = await chromium.launchPersistentContext(PROFILE, { headless: true, channel: 'chromium', args: ['--disable-extensions-except=' + path.join(ROOT, 'dist'), '--load-extension=' + path.join(ROOT, 'dist')] });
+  ctx = await chromium.launchPersistentContext(PROFILE, { headless: true, channel: 'chromium', deviceScaleFactor: +process.env.SHOT_DPR || 1, args: ['--disable-extensions-except=' + path.join(ROOT, 'dist'), '--load-extension=' + path.join(ROOT, 'dist')] });
   let [sw] = ctx.serviceWorkers(); if (!sw) sw = await ctx.waitForEvent('serviceworker', { timeout: 20000 });
   const extId = new URL(sw.url()).host;
   srv = spawn(process.execPath, ['server.mjs'], { cwd: path.join(ROOT, '..', 'server', 'chat-proxy'), env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot || '', PORT: '8788', HOST: '127.0.0.1',
@@ -124,15 +124,21 @@ try {
   ok('B8: "launched minutes ago" warning on the card', await p.locator('[data-tw=tide-fresh]').count() === 1);
   await shot(p, '0b-tide-live');
   await p.waitForTimeout(500); ok('B9: opening the Hub clears the badge', (await badgeNow()).text === '');
+  { // 0.3.0: once the wallet has verified TIDE live, Home's carousel includes the launch slide (shipped in the package)
+    await p.click('[data-tw=nav-home]'); await p.waitForSelector('[data-tw=hub-slide] img[src$="slide-4.webp"]', { state: 'attached', timeout: 20000 }).catch(() => {});
+    ok('0.3.0: launch slide on Home after TIDE is verified live', await p.locator('[data-tw=hub-slide] img[src$="slide-4.webp"]').count() === 1);
+  }
   await p.click('[data-tw=nav-home]'); await p.waitForTimeout(500); await p.click('[data-tw=hub-ad]'); await p.waitForSelector('[data-tw=tide-card]', { timeout: 20000 }); await p.waitForTimeout(1500);
   ok('B9: the banner does not come back', await p.locator('[data-tw=tide-live]').count() === 0);
   ok('Hub: TIDE card marked Official (test-key signature accepted)', await p.locator('[data-tw=tide-official]').count() === 1);
   ok('Hub: stage from the chain', (await p.getAttribute('[data-tw=tide-card]', 'data-stage')) === tok.stage, await p.getAttribute('[data-tw=tide-card]', 'data-stage'));
   ok('Hub: Open on Pons -> the launchpad page of this token', (await p.getAttribute('[data-tw=tide-pons]', 'href')) === 'https://ponsfamily.com/launchpad/' + TOKEN);
   // A4: ETH for fees on Robinhood Chain (the fresh account has none) and only the official bridge links
-  await p.waitForFunction(() => { const g = document.querySelector('[data-tw=tide-gas]'); return g && !/not known right now/.test(g.textContent); }, null, { timeout: 30000 }).catch(() => {});
+  await p.waitForFunction(() => { const g = document.querySelector('[data-tw=tide-gas]'); return g && !/checking/.test(g.textContent); }, null, { timeout: 90000 }).catch(() => {});
   const gas = p.locator('[data-tw=tide-gas]');
   ok('Gas hint: says the account has no ETH for fees yet', (await gas.getAttribute('data-low')) === 'true' && /not enough for fees yet/.test(await gas.textContent()), await gas.textContent());
+  { const href = await p.getAttribute('[data-tw=tide-scan]', 'href'), lbl = await p.textContent('[data-tw=tide-scan]'); ok('0.3.0: explorer link of the signed address, plainly labelled', String(href).toLowerCase() === 'https://robinhoodchain.blockscout.com/token/' + TOKEN && lbl === 'Check on explorer', { href, lbl }); }
+  ok('0.3.0: says the wallet lists only checked tokens', await p.locator('[data-tw=tide-only-checked]').count() === 1);
   ok('Gas hint: canonical bridge link from Robinhood docs', (await p.getAttribute('[data-tw=tide-bridge]', 'href')) === 'https://portal.arbitrum.io/bridge?destinationChain=robinhood-chain&sourceChain=ethereum');
   ok('Gas hint: Robinhood bridge list link', (await p.getAttribute('[data-tw=tide-bridge-docs]', 'href')) === 'https://docs.robinhood.com/chain/bridging');
   await p.locator('[data-tw=tide-recv]').screenshot({ path: path.join(OUT, '0-gas-hint.png') }).catch(e => ok('gas hint screenshot', false, e.message));
@@ -203,12 +209,26 @@ try {
   const tideRow = p.locator('[data-tw=token][data-chain=robinhood][data-sym=TIDE]');
   ok('Balances: TIDE row on Robinhood Chain with the official tag', await tideRow.count() === 1 && await tideRow.locator('[data-tw=tok-official]').count() === 1);
   const before = await tideRow.locator('[data-tw=tok-bal]').textContent().catch(() => null);
+  { // 0.3.0: the official TIDE has a dollar price from Pons (via our server), counted in the row
+    await p.waitForFunction(() => { const r = document.querySelector('[data-tw=token][data-chain=robinhood][data-sym=TIDE] [data-tw=tok-usd]'); return r && /\$\s?[1-9\d]/.test(r.textContent); }, null, { timeout: 60000 }).catch(() => {});
+    const pr = await tideRow.locator('[data-tw=tok-price]').textContent().catch(() => ''), us = await tideRow.locator('[data-tw=tok-usd]').textContent().catch(() => '');
+    ok('0.3.0: TIDE row priced from Pons (not "no price")', !/no price/.test(pr) && /\$/.test(us), { pr, us });
+  }
   FAULT = '503'; await refresh(p);
+  await p.waitForSelector('[data-tw=bal-net-err]', { timeout: 60000 }).catch(() => {}); await p.waitForTimeout(500);   // every network answers or times out first
   ok('Network down: TIDE still listed with its last known balance', await tideRow.count() === 1 && (await tideRow.locator('[data-tw=tok-bal]').textContent()) === before, before);
   ok('Network down: row marked "last known"', await tideRow.locator('[data-tw=tok-stale]').count() === 1);
+  ok('TIDE row shows the TIDE logo, not a letter', await tideRow.locator('.tw-coin.has-img img[src$="logos/tokens/tide.webp"]').count() === 1);
   const notice = await p.locator('[data-tw=bal-net-err]').textContent().catch(() => '');
-  ok('Network down: notice above the list says which network and when', /Robinhood Chain did not answer: balances from \d\d:\d\d UTC shown/.test(notice), notice);
+  ok('Network down: notice above the list says which network and when', await p.locator('[data-tw=bal-net-err] small', { hasText: 'Robinhood Chain' }).evaluate(e => e.scrollWidth <= e.clientWidth + 1) && /Robinhood Chain did not answer: balances from \d\d:\d\d UTC shown/.test(notice), notice);
   await shot(p, '6-rh-down-stale');
+  { // 0.3.0: in the Hub, the ETH-for-fees line keeps its last known value (with the time) and offers Retry
+    await p.click('[data-tw=hub-ad]').catch(() => {}); await p.waitForSelector('[data-tw=tide-gas]', { timeout: 20000 }).catch(() => {});
+    const g = await p.locator('[data-tw=tide-gas-bal]').textContent().catch(() => '');
+    ok('0.3.0 gas hint, network down: last known ETH with its time, and Retry', /last known, \d\d:\d\d UTC/.test(g) && /not enough for fees yet/.test(g) && await p.locator('[data-tw=tide-gas-retry]').count() === 1, g);
+    await p.click('[data-tw=nav-home]'); await p.waitForTimeout(800);
+  }
+  { await p.waitForTimeout(4500); const n = p.locator('[data-tw=bal-net-err]'); await n.scrollIntoViewIfNeeded().catch(() => {}); await p.evaluate(() => { const e = document.querySelector('[data-tw=bal-net-err]'); if (e) e.scrollIntoView({ block: 'start' }); }); await p.waitForTimeout(600); await shot(p, '6b-rh-down-list'); }
   const pd = await p.evaluate(() => new Promise(res => { const port = chrome.runtime.connect({ name: 'tm-panel' }); port.onMessage.addListener(m => { if (m && m.id === 78) { res(m.r); port.disconnect(); } }); port.postMessage({ id: 78, method: 'getPass', args: [{ refresh: true }] }); setTimeout(() => res(null), 30000); }));
   ok('Network down: the pass keeps its last tier, marked stale', pd && pd.status === 'ok' && pd.tier === 'tide' && pd.stale === true, pd && { status: pd.status, tier: pd.tier, stale: pd.stale });
   const tk = await (await fetch(RELAY + '/token', { headers: { 'x-test-client': '10.0.0.9' } })).json();
